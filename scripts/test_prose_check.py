@@ -5,8 +5,10 @@
     python3 scripts/test_prose_check.py --corpus ~/repo-a ~/repo-b   # + diferencial sobre repos reales
 
 Oráculos, si están: TypeScript (`PROSE_TS=<ruta a node_modules/typescript>`, o el primero que haya en
-un corpus), `go/scanner` (`go`), `cpp` y bash. Un oráculo que falta se salta y se dice; ninguno es
-obligatorio para las fixtures, que llevan su resultado escrito a mano.
+un corpus), también para el JavaScript de los `<script>`; `go/scanner` (`go`); `cpp`; bash, que
+reimprime el shell sin comentarios (`declare -f`); y el lexer de cmakelang
+(`PROSE_CMAKELANG=<python con cmakelang>`, si el intérprete actual no lo trae). Un oráculo que falta
+se salta y se dice; ninguno es obligatorio para las fixtures, que llevan su resultado escrito a mano.
 """
 import argparse
 import contextlib
@@ -246,6 +248,11 @@ process.stdout.write(JSON.stringify(out));
 """
 
 
+CMAKE_ORACULO = ("import sys, json\nfrom cmakelang import lex\n"
+                 "print(json.dumps([(t.begin.line, t.end.line, t.end.col) for t in lex.tokenize(sys.stdin.read())"
+                 " if t.type.name in ('COMMENT', 'BRACKET_COMMENT')]))")
+
+
 def lineas(clase: str, src: str) -> set[int]:
     filas = pc._filas(src)
     blancas = {i for i, f in enumerate(filas, 1) if not f.strip()}
@@ -275,6 +282,9 @@ class Oraculos:
             binario = os.path.join(self.tmp, "gooraculo")
             if subprocess.run(["go", "build", "-o", binario, src], capture_output=True).returncode == 0:
                 self.go = binario
+        self.cmake = next((p for p in (os.environ.get("PROSE_CMAKELANG"), sys.executable)
+                           if p and subprocess.run([p, "-c", "import cmakelang"], capture_output=True).returncode == 0),
+                          None)
 
     def de_ts(self, rutas: list[str]) -> dict | None:
         if not (self.ts and shutil.which("node")):
@@ -308,6 +318,44 @@ class Oraculos:
         return {i for i, l in enumerate(src.splitlines(), 1)
                 if sin(l) and l.strip() != "#pragma once" and sin(l) != sin(proc.get(i, ""))}
 
+    def de_cmake(self, src: str) -> set[int] | None:
+        if not self.cmake:
+            return None
+        out = subprocess.run([self.cmake, "-c", CMAKE_ORACULO], input=src, capture_output=True, text=True, check=True)
+        # Un token que acaba en la columna 0 termina en el salto de la línea anterior.
+        return {ln for b, e, col in json.loads(out.stdout) for ln in range(b, (e if col == 0 and e > b else e) + 1)}
+
+    def de_sh(self, src: str) -> list[str] | None:
+        """Lo que bash contradice del medidor de shell; vacío si coincide."""
+        if not shutil.which("bash"):
+            return None
+        trozos = pc._trozos_sh(src)
+        fallos = []
+        if pc.codigo_sh(pc._sin_trozos(src, trozos)).clave[0] != pc.codigo_sh(src).clave[0]:
+            fallos.append("quitar lo que llama comentario cambia el código")
+        # Cada '#' que toma por código se marca: si bash lo borra, era un comentario que se le escapó.
+        dentro = {k for i, j in trozos for k in range(i, j)}
+        codigo = {k for k, ch in enumerate(src) if ch == "#" and k not in dentro and not (k == 0 and src.startswith("#!"))}
+        marcado = "".join(ch + ("QQ" if k in codigo else "") for k, ch in enumerate(src))
+        vivos = "\n".join(pc.codigo_sh(marcado).clave[0]).count("#QQ")
+        if vivos != len(codigo):
+            fallos.append(f"de {len(codigo)} '#' que toma por código, bash conserva {vivos}: se deja comentarios")
+        return fallos
+
+    def de_html_js(self, src: str) -> tuple[set[int], set[int]] | None:
+        """(medidor, TypeScript) sobre el JavaScript de los `<script>`, con el resto en blanco y las filas en su sitio."""
+        if not (self.ts and shutil.which("node")):
+            return None
+        filas = pc._filas(src)
+        mio, ora = set(), set()
+        bloques = [(m.start(2), m.end(2)) for m in pc.BLOQUE_HTML.finditer(src) if (m.group(1) or "").lower() == "script"]
+        for n, (a, b) in enumerate(bloques):
+            ruta = os.path.join(self.tmp, f"bloque{n}.js")
+            open(ruta, "w").write(re.sub(r"[^\n]", " ", src[:a]) + src[a:b] + re.sub(r"[^\n]", " ", src[b:]))
+            ora |= self.de_ts([ruta])[ruta]
+            mio |= {x for x in pc._lineas_de(src, pc._trozos_ts(src, a, b)) if x <= len(filas) and filas[x - 1].strip()}
+        return mio, ora
+
     def cerrar(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -331,6 +379,15 @@ def fixtures(ora: Oraculos) -> int:
     if (c := ora.de_c(FIX["c"][0])) is not None:
         ok = c == FIX["c"][1]
         print(f"oráculo cpp sobre su fixture: {'coincide' if ok else f'FALLA {sorted(c)}'}")
+        fallos += not ok
+    for clase, comprobar in (
+            ("sh", lambda s: (lambda r: None if r is None else not r)(ora.de_sh(s))),
+            ("cmake", lambda s: (lambda r: None if r is None else r == pc.COMENTARIOS["cmake"](s))(ora.de_cmake(s))),
+            ("html", lambda s: (lambda r: None if r is None else r[0] == r[1])(ora.de_html_js(s)))):
+        if (ok := comprobar(FIX[clase][0])) is None:
+            print(f"oráculo {clase}: SALTADO (falta la herramienta)")
+            continue
+        print(f"oráculo {clase} sobre su fixture: {'coincide' if ok else 'FALLA'}")
         fallos += not ok
     for nombre, (viejo, nuevo, clase) in MUTANTES.items():
         if (ns := mutante(viejo, nuevo)) is None:
@@ -390,6 +447,27 @@ def corpus(ora: Oraculos, repos: list[str]) -> int:
     if rutas and shutil.which("cpp"):
         malos = [f for f in rutas if lineas("c", src := open(f, encoding="utf-8", errors="replace").read()) != ora.de_c(src)]
         print(f"corpus c: {len(rutas) - len(malos)}/{len(rutas)} archivos exactos")
+        for m in malos[:20]:
+            print(f"  FALLA {m}")
+        fallos += bool(malos)
+    texto = lambda f: open(f, encoding="utf-8", errors="replace").read().replace("\r\n", "\n")  # noqa: E731
+    comparar = {
+        "sh": lambda s: (lambda r: None if r is None else "; ".join(r))(ora.de_sh(s)),
+        "cmake": lambda s: (lambda r, m: None if r is None else ("" if r == m else
+                            f"de más={sorted(m - r)[:5]} de menos={sorted(r - m)[:5]}"))(ora.de_cmake(s), pc.COMENTARIOS["cmake"](s)),
+        "html": lambda s: (lambda r: None if r is None else ("" if r[0] == r[1] else
+                           f"de más={sorted(r[0] - r[1])[:5]} de menos={sorted(r[1] - r[0])[:5]}"))(ora.de_html_js(s)),
+    }
+    for clase, fn in comparar.items():
+        rutas = por_clase.get(clase, [])
+        if not rutas:
+            continue
+        res = {f: fn(texto(f)) for f in rutas}
+        if any(r is None for r in res.values()):
+            print(f"corpus {clase}: SALTADO (falta el oráculo)")
+            continue
+        malos = [f"{f} {r}" for f, r in res.items() if r]
+        print(f"corpus {clase}: {len(rutas) - len(malos)}/{len(rutas)} archivos exactos")
         for m in malos[:20]:
             print(f"  FALLA {m}")
         fallos += bool(malos)

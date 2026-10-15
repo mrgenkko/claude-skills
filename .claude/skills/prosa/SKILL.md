@@ -80,7 +80,7 @@ Vale en las primeras 40 líneas y solo si abre la línea (tras `#`, `//`, `/*`, 
 
 ## Validación
 
-`python3 "$HOME/Mrgenkko Skills/scripts/test_prose_check.py" [--corpus ~/repo …]`: fixtures adversariales por lenguaje, oráculos (parser de TypeScript, `go/scanner`, `cpp`), mutantes que tienen que morir, las podas de `--solo-prosa` y repos git temporales. Con `--corpus`, diferencial línea a línea sobre repos reales. Cualquier cambio al medidor pasa por ahí antes de commitear.
+`python3 "$HOME/Mrgenkko Skills/scripts/test_prose_check.py" [--corpus ~/repo …]`: fixtures adversariales por lenguaje, oráculos (parser de TypeScript, también para el JavaScript de los `<script>`; `go/scanner`; `cpp`; bash con `declare -f`; el lexer de cmakelang), mutantes que tienen que morir, las podas de `--solo-prosa` y repos git temporales. Con `--corpus`, diferencial línea a línea sobre repos reales, en TS, JS, Go, C/C++, shell, CMake y HTML. Un oráculo que falta se salta y se dice: `PROSE_TS=<node_modules/typescript>` y `PROSE_CMAKELANG=<python con cmakelang>` los apuntan si no están a mano. Cualquier cambio al medidor pasa por ahí antes de commitear.
 
 **Límite conocido:** el texto suelto de JSX (`<span>a // b</span>`) cuenta ese `//` como comentario. Falla sobreestimando, que es la dirección segura; si un archivo lo sufre, se exime con su razón.
 
