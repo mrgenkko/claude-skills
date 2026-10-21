@@ -227,8 +227,13 @@ def contenido_header_helper(name, header, ref):
     if os.name == "nt":
         return "@echo off\r\n" + subprocess.list2cmdline(linea) + "\r\n"
     import shlex
+    # Codex corre el helper sin el entorno padre y http_headers_helper no tiene
+    # env_vars: sin el bus por defecto, el llavero no responde y el MCP no conecta.
     return ("#!/bin/sh\n"
             f"# Generado por add-mcp-to-project.py: headers de {name}. Solo ids, nunca valores.\n"
+            ': "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"\n'
+            ': "${DBUS_SESSION_BUS_ADDRESS:=unix:path=$XDG_RUNTIME_DIR/bus}"\n'
+            "export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS\n"
             "exec " + " ".join(shlex.quote(p) for p in linea) + "\n")
 
 

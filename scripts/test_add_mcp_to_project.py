@@ -513,6 +513,26 @@ class TestRegistroConLlavero(unittest.TestCase):
             if os.name != "nt":
                 self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, "headers-focusyn")).st_mode), 0o700)
 
+    @unittest.skipIf(os.name == "nt", "el bus de sesión es de POSIX")
+    def test_helper_encuentra_el_bus_sin_el_entorno_padre(self):
+        """Codex no le pasa el entorno al helper: sin D-Bus el llavero no responde."""
+        with tempfile.TemporaryDirectory() as d:
+            lanzador = os.path.join(d, "lanzador")
+            with open(lanzador, "w") as f:
+                f.write('printf "%s|%s" "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS"\n')
+            helper = os.path.join(d, "headers-focusyn")
+            with mock.patch.object(mod, "venv_python", return_value="/bin/sh"), \
+                    mock.patch.object(mod, "LAUNCHER", lanzador):
+                with open(helper, "w") as f:
+                    f.write(mod.contenido_header_helper("focusyn", "X-Agent-Key", "keyring:focusyn/agent_key"))
+            os.chmod(helper, 0o700)
+            limpio = subprocess.run([helper], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+            uid_dir = f"/run/user/{os.getuid()}"
+            self.assertEqual(limpio.stdout, f"{uid_dir}|unix:path={uid_dir}/bus")
+            heredado = subprocess.run([helper], capture_output=True, text=True, env={
+                "PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": "/x", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/y"})
+            self.assertEqual(heredado.stdout, "/x|unix:path=/y")
+
 
 class TestSweep(unittest.TestCase):
     """--sweep: re-registra lo que ya está, en todos los scopes, y nada más."""
