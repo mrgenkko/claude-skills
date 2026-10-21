@@ -760,5 +760,33 @@ class TestAvisoTextoPlano(unittest.TestCase):
         self.assertNotIn("ghp_desde_secrets", out.getvalue())
 
 
+class TestRegistroCodex(unittest.TestCase):
+    """Sin credenciales (usa la sesión de `codex login`): ni lanzador ni env."""
+
+    def construir(self, **extra):
+        entry = {"name": "codex", "type": "codex", "codex_bin": "", **extra}
+        return mod.build_mcp_servers([entry])["codex"]
+
+    def test_minimo(self):
+        cfg = self.construir()
+        self.assertEqual(cfg["args"], [mod.server_path("codex", "server.py"), "--name=codex"])
+        self.assertEqual(cfg["env"], {})
+
+    def test_defaults_y_gate(self):
+        args = self.construir(model="gpt-6-luna", effort="low", turn_timeout=900,
+                              allow_write=True, timeout_ms=1800000)
+        self.assertEqual(args["args"][2:], ["--model=gpt-6-luna", "--effort=low",
+                                            "--timeout=900", "--allow-write"])
+        self.assertEqual(args["timeout"], 1800000)
+
+    def test_allow_write_apagado_no_pasa_el_flag(self):
+        self.assertNotIn("--allow-write", self.construir(allow_write=False)["args"])
+
+    def test_conectores_encendidos_salvo_apps_false(self):
+        self.assertNotIn("--no-apps", self.construir()["args"])
+        self.assertNotIn("--no-apps", self.construir(apps=True)["args"])
+        self.assertIn("--no-apps", self.construir(apps=False)["args"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

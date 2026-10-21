@@ -22,6 +22,7 @@ Mrgenkko Skills/
 │   ├── mcp-launch.py           ← lanzador: lee las claves del llavero al arrancar cada MCP
 │   ├── secret_refs.py          ← referencias keyring:<id> (compartido)
 │   ├── codex-imagegen.py       ← genera/edita imágenes con el image_gen de Codex (skill /codex-imagegen)
+│   ├── install-codex-mcp.sh    ← copia el MCP codex y verifica binario + sesión de ChatGPT
 │   ├── prose_check.py          ← medidor único de densidad de prosa del ecosistema (skill /prosa)
 │   ├── test_prose_check.py     ← su validación: fixtures, oráculos, mutantes y repos git temporales
 │   ├── install-lottie-mcp.sh   ← instala @lottiefiles/creator-mcp en ~/.claude/mcp-servers/lottie
@@ -33,6 +34,7 @@ Mrgenkko Skills/
 │   ├── cursor.md               ← MCP en Cursor IDE (~/.cursor/mcp.json, global)
 │   ├── mcp-databases.md        ← cómo crear MCPs de bases de datos
 │   ├── mcp-blender.md          ← Blender Lab oficial (add-on + servidor MCP)
+│   ├── mcp-codex.md            ← modelos de ChatGPT y agente de Codex vía `codex exec` (skill /codex-chat)
 │   ├── mcp-gcloud.md           ← cómo crear MCPs para Google Cloud
 │   ├── mcp-lottie-creator.md   ← LottieFiles Creator (npm + browser bridge)
 │   ├── mcp-obsidian.md         ← MCP vault Obsidian raw (legacy/fallback)
@@ -51,7 +53,8 @@ Mrgenkko Skills/
     ├── ssh/server.py           ← servidor SSH (shell + SFTP)
     ├── obsidian/server.py      ← servidor Obsidian raw (legacy/fallback)
     ├── focusyn/server.py  ← servidor Obsidian vía gateway a2a (reads + writes auditados)
-    └── webprobe/server.py      ← diagnóstico de landings (Playwright): feel/perf + interacción
+    ├── webprobe/server.py      ← diagnóstico de landings (Playwright): feel/perf + interacción
+    └── codex/server.py         ← modelos de ChatGPT vía Codex CLI: conversaciones, review, agente
 ```
 
 ---
@@ -173,6 +176,7 @@ Claude Code descubre la skill a través del enlace (verificado). El enlace apunt
 | Skill | Qué hace |
 |---|---|
 | `/codex-imagegen` | Genera o edita imágenes con el `image_gen` integrado de Codex CLI, con la sesión de ChatGPT del usuario. Claude escribe el prompt, llega crudo a `image_gen` y la imagen sale con su `.prompt.txt`. Script: `scripts/codex-imagegen.py` |
+| `/codex-chat` | Conversa con los modelos de ChatGPT (Luna, Terra, Astra según el plan) y delega en el agente de Codex vía el MCP `codex`: threads con memoria, schema JSON, búsqueda web, review y un agente que lee —y con permiso edita— un repo. Guía: `guides/mcp-codex.md` |
 | `/prosa` | Mide y gatea la densidad de prosa del código (LAIT-DEC-445: techo 25 %, objetivo 15 %), con dos varas opcionales y `--solo-prosa` para verificar podas. Un solo medidor para Python, TS/JS, Go, C/C++, shell, CMake, Dockerfile y HTML, configurado por el `.prose-check.toml` de cada repo. Script: `scripts/prose_check.py` |
 | `/mcp-project` | Agrega, actualiza o elimina MCPs por proyecto en Claude Code y Codex |
 | `/nuevo-proyecto-obsidian` | Scaffold de un proyecto en el vault |
@@ -275,6 +279,19 @@ No va en `secrets.json` ni en `add-mcp-to-project.py`; se registra manualmente p
 
 Guía completa: `guides/mcp-blender.md`
 
+### codex (`deployed/codex/server.py`)
+
+Los modelos de ChatGPT desde Claude, con la sesión de `codex login` (sin `OPENAI_API_KEY` ni
+credenciales en `secrets.json`). Envuelve `codex exec`: `ask` abre un thread, `reply` lo
+continúa con `exec resume` y `fork` lo bifurca. Sin `cwd` es chat puro; con `cwd`, el agente
+de Codex lee y corre comandos ahí. Escribir en el cwd (`workspace-write`) requiere
+`allow_write: true`, y entonces el server verifica con `git status` lo que cambió de verdad.
+`models` lee el catálogo del plan en vivo. Default `gpt-6-luna` en `low`.
+Codex también tiene los conectores de la cuenta de ChatGPT (focusyn, con lectura y escritura del
+vault). El sandbox no los limita.
+
+Instalación: `bash scripts/install-codex-mcp.sh` · Skill: `/codex-chat` · Guía: `guides/mcp-codex.md`
+
 ---
 
 ## Archivos MCP en el sistema
@@ -293,6 +310,7 @@ La configuración por proyecto se guarda en `~/.claude.json` (también fuera del
         ├── ssh/server.py        ← servidor SSH activo
         ├── focusyn/server.py ← servidor Obsidian activo (vía gateway a2a, reads + writes)
         ├── obsidian/server.py   ← servidor Obsidian raw (legacy/fallback)
+        ├── codex/server.py      ← modelos de ChatGPT vía Codex CLI
         ├── lottie/             ← npm: @lottiefiles/creator-mcp (node_modules/…/dist/index.mjs)
         └── blender/            ← instalación local del servidor MCP oficial (si usas stdio en vez de `.mcpb`)
 ```

@@ -550,6 +550,27 @@ def build_mcp_servers(servers_config: list) -> dict:
             credencial(entry, "token_id", args, env, refs_out)
             credencial(entry, "token_secret", args, env, refs_out)
 
+        elif kind == "codex":
+            args = [
+                server_path("codex", "server.py"),
+                f"--name={name}",
+            ]
+            # Sin credenciales: usa la sesión de ChatGPT de ~/.codex/auth.json (`codex login`).
+            # Vacío = autodetectar ($CODEX_BIN, PATH, extensión ChatGPT de VSCode).
+            for k, flag in (("codex_bin", "--codex-bin"),
+                            ("model", "--model"),
+                            ("effort", "--effort"),
+                            ("state_dir", "--state-dir"),
+                            ("turn_timeout", "--timeout")):
+                if entry.get(k):
+                    args.append(f"{flag}={entry[k]}")
+            # El agente solo escribe en el cwd (workspace-write) con opt-in explícito.
+            if entry.get("allow_write"):
+                args.append("--allow-write")
+            # Los conectores de la cuenta (focusyn…) van encendidos salvo apps:false.
+            if entry.get("apps", True) is False:
+                args.append("--no-apps")
+
         else:
             print(f"WARN: tipo desconocido '{kind}' para '{name}', ignorando.")
             continue
