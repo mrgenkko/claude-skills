@@ -9,10 +9,10 @@ allowed-tools: Bash, Read, Edit
 
 **El relato vive en el vault; el código guarda la consecuencia** (LAIT-DEC-445). Un comentario que narra un incidente envejece, nadie lo actualiza y termina mintiendo.
 
-**Script:** `~/Mrgenkko Skills/scripts/prose_check.py` (stdlib, Python ≥ 3.11). Mide el repo git del directorio actual; no hay copias por proyecto.
+**Script:** `~/Mrgenkko Skills/.claude/skills/prosa/prose_check.py` (stdlib, Python ≥ 3.11). Mide el repo git del directorio actual; no hay copias por proyecto.
 
 ```bash
-PROSA="$HOME/Mrgenkko Skills/scripts/prose_check.py"
+PROSA="$HOME/Mrgenkko Skills/.claude/skills/prosa/prose_check.py"
 python3 "$PROSA" --changed          # EL GATE: solo lo tocado respecto a HEAD (o --changed REF)
 python3 "$PROSA"                    # todo el alcance, incluida la deuda heredada
 python3 "$PROSA" --top 30           # ranking de los peores, con su bloque de prosa más largo
@@ -80,7 +80,7 @@ Vale en las primeras 40 líneas y solo si abre la línea (tras `#`, `//`, `/*`, 
 
 ## Validación
 
-`python3 "$HOME/Mrgenkko Skills/scripts/test_prose_check.py" [--corpus ~/repo …]`: fixtures adversariales por lenguaje, oráculos (parser de TypeScript, también para el JavaScript de los `<script>`; `go/scanner`; `cpp`; bash con `declare -f`; el lexer de cmakelang), mutantes que tienen que morir, las podas de `--solo-prosa` y repos git temporales. Con `--corpus`, diferencial línea a línea sobre repos reales, en TS, JS, Go, C/C++, shell, CMake y HTML. Un oráculo que falta se salta y se dice: `PROSE_TS=<node_modules/typescript>` y `PROSE_CMAKELANG=<python con cmakelang>` los apuntan si no están a mano. Cualquier cambio al medidor pasa por ahí antes de commitear.
+`python3 "$HOME/Mrgenkko Skills/tests/test_prose_check.py" [--corpus ~/repo …]`: fixtures adversariales por lenguaje, oráculos (parser de TypeScript, también para el JavaScript de los `<script>`; `go/scanner`; `cpp`; bash con `declare -f`; el lexer de cmakelang), mutantes que tienen que morir, las podas de `--solo-prosa` y repos git temporales. Con `--corpus`, diferencial línea a línea sobre repos reales, en TS, JS, Go, C/C++, shell, CMake y HTML. Un oráculo que falta se salta y se dice: `PROSE_TS=<node_modules/typescript>` y `PROSE_CMAKELANG=<python con cmakelang>` los apuntan si no están a mano. Cualquier cambio al medidor pasa por ahí antes de commitear.
 
 **Límite conocido:** el texto suelto de JSX (`<span>a // b</span>`) cuenta ese `//` como comentario. Falla sobreestimando, que es la dirección segura; si un archivo lo sufre, se exime con su razón.
 
@@ -92,4 +92,4 @@ ln -s "$HOME/Mrgenkko Skills/.claude/skills/prosa" .claude/skills/prosa
 echo ".claude/skills/prosa" >> .git/info/exclude    # el enlace apunta a una ruta de esta máquina
 ```
 
-Atajos opcionales del proyecto (Makefile, `package.json` o un hook `pre-commit`) llaman al mismo script: `python3 "$HOME/Mrgenkko Skills/scripts/prose_check.py" --changed`.
+Atajos opcionales del proyecto (Makefile, `package.json` o un hook `pre-commit`) llaman al mismo script: `python3 "$HOME/Mrgenkko Skills/.claude/skills/prosa/prose_check.py" --changed`.

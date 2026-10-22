@@ -120,7 +120,7 @@ Ejemplo:
 }
 ```
 
-De momento `scripts/add-mcp-to-project.py` no gestiona Blender Lab, porque ese script está orientado a los MCPs Python definidos en `scripts/secrets.json`.
+De momento `tools/add-mcp-to-project.py` no gestiona Blender Lab, porque ese script está orientado a los MCPs Python definidos en `config/mcps.json`.
 Blender se registra manualmente, igual que Lottie.
 
 ## Caso mixto Windows + WSL

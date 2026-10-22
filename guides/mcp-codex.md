@@ -1,10 +1,10 @@
 # MCP Codex — los modelos de ChatGPT desde Claude Code
 
-Servidor: `~/.claude/mcp-servers/codex/server.py` (fuente en `deployed/codex/`).
+Servidor: `~/.claude/mcp-servers/codex/server.py` (fuente en `servers/codex/`).
 Versión 0.1.0. Depende solo de `mcp>=1.0`, en el venv de este repo. Skill: `/codex-chat`.
 
 Envuelve `codex exec` con la sesión de ChatGPT de `~/.codex/auth.json`: sin
-`OPENAI_API_KEY` y sin credenciales en `secrets.json`. Es el hermano de texto de
+`OPENAI_API_KEY` y sin credenciales en `mcps.json`. Es el hermano de texto de
 `/codex-imagegen`, pero como MCP, porque una conversación necesita estado entre
 llamadas y un script suelto no lo tiene.
 
@@ -19,11 +19,11 @@ tenía: gate de escritura, índice de threads, verificación de cambios por git 
 ## Instalar y registrar
 
 ```bash
-bash scripts/install-codex-mcp.sh          # copia el server y verifica binario + sesión
+bash servers/codex/install.sh          # copia el server y verifica binario + sesión
 /mcp-project add <proyecto> codex          # o add-mcp-to-project.py <ruta> --only codex
 ```
 
-Entrada en `secrets.json`:
+Entrada en `mcps.json`:
 
 ```json
 {
@@ -98,8 +98,8 @@ codex exec [resume <id> | fork <id> | review …] --json --ignore-user-config
 ## Seguridad
 
 - **Sandbox:** `read-only` por defecto, `workspace-write` solo con `allow_write`, y `danger-full-access` no tiene opt-in. **El sandbox limita la shell y el disco local, no los conectores.**
-- **Conectores encendidos a propósito (decisión del usuario, octubre de 2026).** Con focusyn, Codex tiene `write_note`, `edit_note`, `delete_note`, `move_note`, `push_vault` y el resto de las tools de escritura, sin pedir aprobación y en cualquier sandbox. Si una tarea no debe tocar el vault, el prompt tiene que decirlo, y después hay que revisar las `acciones` del pie: cada llamada a un conector aparece como `mcp: codex_apps.<conector>.<tool>`. Para dejar a Codex como base, sin ningún conector, se pasa `apps: false` en la llamada (el thread lo hereda) o `apps: false` en `secrets.json` para toda la instancia. Por dentro es `--disable apps`.
-- En modo agente Codex **lee todo el cwd** y lo manda a OpenAI. No apuntes `cwd` a un directorio con credenciales: `scripts/` de este repo tiene `secrets.json` (aunque ya solo guarda referencias `keyring:`).
+- **Conectores encendidos a propósito (decisión del usuario, octubre de 2026).** Con focusyn, Codex tiene `write_note`, `edit_note`, `delete_note`, `move_note`, `push_vault` y el resto de las tools de escritura, sin pedir aprobación y en cualquier sandbox. Si una tarea no debe tocar el vault, el prompt tiene que decirlo, y después hay que revisar las `acciones` del pie: cada llamada a un conector aparece como `mcp: codex_apps.<conector>.<tool>`. Para dejar a Codex como base, sin ningún conector, se pasa `apps: false` en la llamada (el thread lo hereda) o `apps: false` en `mcps.json` para toda la instancia. Por dentro es `--disable apps`.
+- En modo agente Codex **lee todo el cwd** y lo manda a OpenAI. No apuntes `cwd` a un directorio con credenciales: `config/` de este repo tiene `mcps.json` (aunque ya solo guarda referencias `keyring:`).
 - La red del sandbox está apagada (`network_access: false`); la búsqueda web es una tool del modelo, no red del shell.
 - Los registros de sesión quedan en `~/.codex/sessions/` y aparecen en el historial de la extensión de Codex. `forget` los borra.
 

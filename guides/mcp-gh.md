@@ -50,7 +50,7 @@ Para que el agente de cada proyecto sepa qué `repo` disparar, deja los parámet
 A diferencia de gcloud —que activa la service account en disco (`~/.config/gcloud`) y necesita `CLOUDSDK_CONFIG` para que la cuenta activa no derive entre instancias— en `gh` basta con pasar **`GH_TOKEN` por instancia**:
 
 - Con `GH_TOKEN` seteado, `gh` es **stateless**: no lee ni escribe `~/.config/gh/hosts.yml`. Cada instancia usa exactamente su token, sin estado compartido en disco → la deriva de cuenta es estructuralmente imposible.
-- El token vive en el llavero del sistema: `secrets.json` solo tiene `"token": "keyring:gh-<org>/token"`, y `scripts/mcp-launch.py` pone `GH_TOKEN` en el entorno del server al arrancar. No queda ni en `~/.claude.json` ni en la línea de comandos. Ver [secrets.md](secrets.md).
+- El token vive en el llavero del sistema: `mcps.json` solo tiene `"token": "keyring:gh-<org>/token"`, y `tools/mcp-launch.py` pone `GH_TOKEN` en el entorno del server al arrancar. No queda ni en `~/.claude.json` ni en la línea de comandos. Ver [secrets.md](secrets.md).
 - `config_dir` (→ `GH_CONFIG_DIR`) es opcional, solo defensa en profundidad para subcomandos que toquen config local.
 
 Una instancia por org: `gh-lait`, `gh-melquiades`, `gh-gz`, cada una con su PAT.
@@ -67,10 +67,10 @@ Un intento bloqueado devuelve:
 
 ```
 Bloqueado: 'pr merge' es una operación de escritura deshabilitada en gh-lait.
-Re-registra la instancia con allow_write:true en secrets.json (flag --allow-write) para permitirlo.
+Re-registra la instancia con allow_write:true en mcps.json (flag --allow-write) para permitirlo.
 ```
 
-Para habilitar: `allow_write: true` en la entrada de `secrets.json` y re-registrar con `--update`.
+Para habilitar: `allow_write: true` en la entrada de `mcps.json` y re-registrar con `--update`.
 
 ## Token (PAT): cuál y qué permisos
 
@@ -102,14 +102,14 @@ Probar: `GH_TOKEN=ghp_xxx gh auth status` y `GH_TOKEN=ghp_xxx gh run list -R org
 ## Instalación
 
 ```bash
-bash "~/Mrgenkko Skills/scripts/install-gh-mcp.sh"
+bash "~/Mrgenkko Skills/servers/gh/install.sh"
 ```
 
 Verifica que `gh` esté instalado y copia el `server.py` a `~/.claude/mcp-servers/gh/`. No instala dependencias pip (usa el binario `gh` del sistema; el venv ya tiene `mcp`).
 
 ## Registrar en un proyecto
 
-### 1. Agregar entrada en `scripts/secrets.json`
+### 1. Agregar entrada en `config/mcps.json`
 
 ```json
 {
@@ -126,14 +126,14 @@ El PAT se guarda en el llavero, no en el JSON: `mcp-secrets.py set gh-lait/token
 ### 2. Registrar con el script automático
 
 ```bash
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto --only gh-lait
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto --only gh-lait
 ```
 
 O con la skill: `/mcp-project add <proyecto> gh-lait`.
 
 ### 3. Registro manual en `~/.claude.json`
 
-Solo como referencia: con el token en `env` queda en texto plano en `~/.claude.json`. Lo que escribe el script es `"args": ["<repo>/scripts/mcp-launch.py", "--secret", "GH_TOKEN=keyring:gh-lait/token", "--", "<server.py>", ...]` sin `env`.
+Solo como referencia: con el token en `env` queda en texto plano en `~/.claude.json`. Lo que escribe el script es `"args": ["<repo>/tools/mcp-launch.py", "--secret", "GH_TOKEN=keyring:gh-lait/token", "--", "<server.py>", ...]` sin `env`.
 
 ```json
 {
@@ -204,4 +204,4 @@ pr_checks(number="42", repo="lait/lait-ui-kit")                    # ¿pasó CI 
 
 ## Agregar más tools al servidor
 
-Editar `deployed/gh/server.py` (y sincronizar con `~/.claude/mcp-servers/gh/server.py` vía `install-gh-mcp.sh`). Las mutaciones nuevas deben chequear `ALLOW_WRITE` al entrar y, si aplican al tool genérico `gh`, añadir el par `(cmd, sub)` a `WRITE_VERBS`.
+Editar `servers/gh/server.py` (y sincronizar con `~/.claude/mcp-servers/gh/server.py` vía `servers/gh/install.sh`). Las mutaciones nuevas deben chequear `ALLOW_WRITE` al entrar y, si aplican al tool genérico `gh`, añadir el par `(cmd, sub)` a `WRITE_VERBS`.

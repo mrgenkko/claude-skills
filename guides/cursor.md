@@ -10,7 +10,7 @@ Esta guía documenta la opción que usamos en el ecosistema Melquiades: **un sol
 
 | Alcance | Ruta | Cuándo usarla |
 |---------|------|----------------|
-| **Global (usuario)** | `~/.cursor/mcp.json` | Herramientas que quieres en **todos** los workspaces: gcloud, postgres, SSH, Obsidian, Lottie, etc. |
+| **Global (usuario)** | `~/.cursor/mcp.json` | Herramientas que quieres en **todos** los workspaces: gcloud, postgres, SSH, Lottie, etc. |
 | **Por proyecto** | `<repo>/.cursor/mcp.json` | Solo si un repo necesita MCP distintos o argumentos distintos al resto. |
 
 En ambos casos el formato es el mismo: clave raíz `mcpServers` y un objeto por servidor.
@@ -37,12 +37,13 @@ Los MCP custom de este repo son scripts Python bajo `~/.claude/mcp-servers/` y e
 ```json
 {
   "mcpServers": {
-    "obsidian": {
+    "redis-local": {
       "type": "stdio",
       "command": "${userHome}/Mrgenkko Skills/.venv/bin/python",
       "args": [
-        "${userHome}/.claude/mcp-servers/obsidian/server.py",
-        "--vault-path=${userHome}/ObsidianVault"
+        "${userHome}/.claude/mcp-servers/redis/server.py",
+        "--host=localhost",
+        "--name=local"
       ],
       "env": {}
     }
@@ -92,16 +93,16 @@ Lottie no es Python: es un paquete Node instalado en `~/.claude/mcp-servers/lott
 **Instalación previa** (una vez):
 
 ```bash
-bash ~/Mrgenkko\ Skills/scripts/install-lottie-mcp.sh
+bash ~/Mrgenkko\ Skills/servers/lottie/install.sh
 ```
 
 Reglas específicas de Cursor:
 
 - **No** usar `"command": "npx"` — el Node de `.cursor-server` rompe el `prefix` de npm (`ENOENT` en `bin/lib`).
-- **No** poner el ejecutable en rutas con espacios en el campo `command` (p. ej. evitar `Mrgenkko Skills/scripts/...` como `command`; usar `node` + ruta bajo `~/.claude/`).
+- **No** poner el ejecutable en rutas con espacios en el campo `command` (p. ej. evitar `Mrgenkko Skills/servers/...` como `command`; usar `node` + ruta bajo `~/.claude/`).
 - Tras instalar o cambiar versión: recargar ventana de Cursor.
 
-Guía completa (browser bridge, Obsidian, Claude Code): `guides/mcp-lottie-creator.md`.
+Guía completa (browser bridge, vault, Claude Code): `guides/mcp-lottie-creator.md`.
 
 ---
 
@@ -142,7 +143,7 @@ Guía completa: `guides/mcp-blender.md`.
 | Herramienta | Archivo de MCP |
 |-------------|----------------|
 | **Cursor IDE** | `~/.cursor/mcp.json` (global) y/o `<proyecto>/.cursor/mcp.json` |
-| **Claude Code extensión VSCode** | `~/.claude.json` → `projects["/ruta"]["mcpServers"]` (ver `scripts/add-mcp-to-project.py` y el README del repo) |
+| **Claude Code extensión VSCode** | `~/.claude.json` → `projects["/ruta"]["mcpServers"]` (ver `tools/add-mcp-to-project.py` y el README del repo) |
 
 Puedes mantener **las mismas** rutas a `server.py` y el mismo venv en ambos mundos; solo cambia **dónde** se escribe el JSON de registro.
 
@@ -152,17 +153,16 @@ Puedes mantener **las mismas** rutas a `server.py` y el mismo venv en ambos mund
 
 1. Asegúrate de que el venv tiene dependencias (`pip install -r requirements.txt` en `Mrgenkko Skills`).
 2. En Settings → MCP, revisa que el servidor no esté en error (ruta al Python, al script, permisos de clave, etc.).
-3. **Obsidian**: `get_context` y luego `search_notes` en `wiki/`.
-4. **Lottie**: Creator abierto con MCP bridge en verde; en el agente, pedir listar escena o crear una forma simple (el servidor stdio debe estar conectado en Settings → MCP).
+3. **Lottie**: Creator abierto con MCP bridge en verde; en el agente, pedir listar escena o crear una forma simple (el servidor stdio debe estar conectado en Settings → MCP).
 
 ---
 
 ## Referencias en este repo
 
-- Plantilla de entradas MCP: `scripts/secrets.example.json` (convención de nombres y tipos).
-- Servidores desplegados: `deployed/*/server.py` (copia o symlink en `~/.claude/mcp-servers/`).
-- Lottie (npm): `scripts/install-lottie-mcp.sh`, `guides/mcp-lottie-creator.md`.
+- Plantilla de entradas MCP: `config/mcps.example.json` (convención de nombres y tipos).
+- Servidores desplegados: `servers/*/server.py` (copia o symlink en `~/.claude/mcp-servers/`).
+- Lottie (npm): `servers/lottie/install.sh`, `guides/mcp-lottie-creator.md`.
 - Blender Lab oficial: `guides/mcp-blender.md`.
-- Otras guías por transporte/stack: `guides/mcp-gcloud.md`, `guides/mcp-databases.md`, `guides/mcp-ssh.md`, `guides/mcp-obsidian.md`.
+- Otras guías por transporte/stack: `guides/mcp-gcloud.md`, `guides/mcp-databases.md`, `guides/mcp-ssh.md`, `guides/mcp-focusyn.md`.
 
 Documentación oficial de Cursor sobre MCP y rutas de configuración: [Cursor Docs — Model Context Protocol](https://cursor.com/docs/context/mcp).

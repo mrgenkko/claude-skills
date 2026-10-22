@@ -9,7 +9,7 @@ allowed-tools: Bash, Read
 
 Claude Code no genera imágenes; Codex CLI sí, con la sesión de ChatGPT que el usuario ya tiene iniciada (sin `OPENAI_API_KEY`). **Vos escribís el prompt final**; el script se lo pasa a Codex, que llama a `image_gen` con ese texto **tal cual**. Después copia la imagen adonde le digas y guarda el prompt que de verdad recibió `image_gen` en `<salida>.prompt.txt`.
 
-**Script:** `~/Mrgenkko Skills/scripts/codex-imagegen.py` (stdlib, corre con cualquier `python3`)
+**Script:** `~/Mrgenkko Skills/.claude/skills/codex-imagegen/codex-imagegen.py` (stdlib, corre con cualquier `python3`)
 
 ## Cuándo NO usarla
 
@@ -19,7 +19,7 @@ Claude Code no genera imágenes; Codex CLI sí, con la sesión de ChatGPT que el
 ## Uso
 
 ```bash
-IMG="$HOME/Mrgenkko Skills/scripts/codex-imagegen.py"
+IMG="$HOME/Mrgenkko Skills/.claude/skills/codex-imagegen/codex-imagegen.py"
 
 # El prompt va por stdin con heredoc: es multilínea y así no hay que escapar comillas
 python3 "$IMG" - -o docs/design/login/login-v10.png -r docs/design/login/login-v09.png <<'EOF'

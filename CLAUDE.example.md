@@ -11,39 +11,43 @@ Contiene las herramientas que se despliegan en mis proyectos.
 Skills/
 ├── CLAUDE.md                    ← tu archivo real (gitignoreado)
 ├── CLAUDE.example.md            ← esta plantilla
-├── README.md                    ← visión general
+├── README.md
 ├── requirements.txt             ← dependencias Python de los MCPs
 ├── .gitignore
-├── scripts/
-│   ├── add-mcp-to-project.py    ← script para registrar MCPs en un proyecto (--sweep: todos)
-│   ├── mcp-secrets.py           ← claves en el llavero del SO (set/check/migrate)
-│   ├── mcp-launch.py            ← lee las claves del llavero al arrancar cada MCP
-│   ├── secrets.json             ← configuración; claves solo como keyring:<id> (gitignoreado)
-│   └── secrets.example.json     ← plantilla
-├── guides/
-│   ├── secrets.md              ← credenciales de los MCP en el llavero del SO
-│   ├── cursor.md                ← MCP global en Cursor (~/.cursor/mcp.json)
-│   ├── mcp-databases.md         ← cómo crear MCP de bases de datos
-│   ├── mcp-gcloud.md            ← cómo crear MCP de Google Cloud
-│   ├── mcp-lottie-creator.md    ← LottieFiles Creator (npm + browser)
-│   ├── mcp-obsidian.md          ← vault Obsidian
-│   ├── mcp-ssh.md               ← cómo crear MCP para servidores SSH
-│   ├── mcp-gh.md                ← GitHub CLI: despliegues/Actions/PRs + escritura gated
-│   ├── mcp-codex.md             ← modelos de ChatGPT y agente de Codex (skill /codex-chat)
-│   └── mcp-webprobe.md          ← diagnóstico de landings (Playwright)
-├── examples/
-│   ├── mcp-database/server.py   ← MCP mínimo para PostgreSQL
-│   ├── mcp-gcloud/server.py     ← MCP mínimo para gcloud
-│   ├── mcp-ssh/server.py        ← MCP mínimo para SSH
-│   └── mcp-obsidian/server.py   ← MCP mínimo para vault de Obsidian
-└── deployed/
-    ├── gcloud/server.py         ← servidor gcloud en producción
-    ├── postgres/server.py       ← servidor postgres en producción
-    ├── ssh/server.py            ← servidor SSH en producción
-    ├── obsidian/server.py       ← servidor Obsidian en producción
-    ├── gh/server.py             ← GitHub CLI (despliegues/Actions/PRs + escritura gated)
-    ├── webprobe/server.py       ← diagnóstico de landings (Playwright)
-    └── codex/server.py          ← modelos de ChatGPT vía Codex CLI
+├── config/                      ← gitignoreado salvo el example
+│   ├── mcps.json                ← configuración de los MCPs; claves SOLO como keyring:<id> (0600)
+│   └── mcps.example.json        ← plantilla pública
+├── tools/                       ← registro de MCPs y credenciales
+│   ├── add-mcp-to-project.py    ← registra MCPs en un proyecto (--sweep: re-registra todos)
+│   ├── mcp-secrets.py           ← claves en el llavero del SO (set/check/list/delete/migrate)
+│   ├── mcp-launch.py            ← lanzador: lee las claves del llavero al arrancar cada MCP
+│   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
+├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
+│   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
+│   ├── gcloud/                  ← gcloud multi-proyecto · server.py
+│   ├── gh/                      ← GitHub CLI (despliegues/Actions/PRs + escritura gated) · server.py, install.sh
+│   ├── lottie/                  ← Lottie Creator (npm oficial) · install.sh, run.sh
+│   ├── modal/                   ← modal.com: apps, endpoints, volúmenes, billing · server.py, install.sh
+│   ├── pixelorama/              ← pixel art → .pxo · server.py, requirements.txt, install.sh
+│   ├── postgres/                ← postgres (read + write) · server.py
+│   ├── redis/                   ← redis multi-instancia · server.py
+│   ├── ssh/                     ← shell + SFTP · server.py
+│   └── webprobe/                ← diagnóstico de landings (Playwright) · server.py, requirements.txt,
+│                                   install.sh, fix-webkit-libs-ubuntu26.sh
+├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
+│   ├── codex-chat/              ← SKILL.md
+│   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
+│   ├── mcp-project/             ← SKILL.md
+│   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
+├── tests/                       ← test_*.py (unittest discover -s tests); el CI corre en Linux/macOS/Windows
+└── guides/
+    ├── secrets.md               ← credenciales: llavero del SO, mcp-secrets.py, mcp-launch.py
+    ├── cursor.md                ← MCP global en Cursor (~/.cursor/mcp.json)
+    ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
+    ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
+    ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
+    └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
+        mcp-ssh.md · mcp-webprobe.md
 ```
 
 ## MCPs activos
@@ -57,7 +61,7 @@ Completar con los MCPs propios. Ejemplo de estructura:
 | `postgres-bd-1`     | Python custom | DB: mi_base_de_datos       |
 | `postgres-bd-2`     | Python custom | DB: mi_otra_base           |
 | `ssh-servidor-01`   | Python custom | 192.168.1.100              |
-| `obsidian`              | Python custom | Vault: ~/ObsidianVault     |
+| `focusyn`               | HTTP remoto   | Vault vía gateway (reads + writes auditados) |
 | `lottiefiles-creator`   | npm oficial   | Creator + `~/.claude/mcp-servers/lottie/` |
 | `gh-*`                  | Python custom | GitHub CLI multi-account (token por org): despliegues/Actions/PRs (lectura) + merge/release (escritura gated) |
 | `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check |
@@ -66,40 +70,27 @@ Completar con los MCPs propios. Ejemplo de estructura:
 El servidor gcloud está en: `~/.claude/mcp-servers/gcloud/server.py`  
 El servidor postgres está en: `~/.claude/mcp-servers/postgres/server.py`  
 El servidor SSH está en: `~/.claude/mcp-servers/ssh/server.py`  
-El servidor Obsidian está en: `~/.claude/mcp-servers/obsidian/server.py`  
-El servidor gh está en: `~/.claude/mcp-servers/gh/server.py` (instalar con `scripts/install-gh-mcp.sh`). Multi-account por **token por instancia** (`GH_TOKEN`): `gh` es stateless, sin deriva de cuenta. Una instancia por org; cada llamada recibe `repo` (`owner/repo`). Mutaciones (`pr merge`, `release create`, `workflow run`...) bloqueadas salvo `allow_write: true`. Ver `guides/mcp-gh.md`.  
-Lottie: `~/.claude/mcp-servers/lottie/node_modules/@lottiefiles/creator-mcp/dist/index.mjs` (instalar con `scripts/install-lottie-mcp.sh`).  
-El servidor webprobe está en: `~/.claude/mcp-servers/webprobe/server.py` (instalar con `scripts/install-webprobe-mcp.sh`; agrega `playwright` al venv + `playwright install chromium`). Una sola instancia genérica; el agente pasa la URL en `goto`. Ver `guides/mcp-webprobe.md`.  
-El servidor codex está en: `~/.claude/mcp-servers/codex/server.py` (instalar con `scripts/install-codex-mcp.sh`). Sin credenciales: usa la sesión de ChatGPT de `~/.codex/auth.json`. `models` lee el catálogo del plan en vivo; `workspace-write` solo con `allow_write: true`. Ver `guides/mcp-codex.md`.  
+El servidor gh está en: `~/.claude/mcp-servers/gh/server.py` (instalar con `servers/gh/install.sh`). Multi-account por **token por instancia** (`GH_TOKEN`): `gh` es stateless, sin deriva de cuenta. Una instancia por org; cada llamada recibe `repo` (`owner/repo`). Mutaciones (`pr merge`, `release create`, `workflow run`...) bloqueadas salvo `allow_write: true`. Ver `guides/mcp-gh.md`.  
+Lottie: `~/.claude/mcp-servers/lottie/node_modules/@lottiefiles/creator-mcp/dist/index.mjs` (instalar con `servers/lottie/install.sh`).  
+El servidor webprobe está en: `~/.claude/mcp-servers/webprobe/server.py` (instalar con `servers/webprobe/install.sh`; agrega `playwright` al venv + `playwright install chromium`). Una sola instancia genérica; el agente pasa la URL en `goto`. Ver `guides/mcp-webprobe.md`.  
+El servidor codex está en: `~/.claude/mcp-servers/codex/server.py` (instalar con `servers/codex/install.sh`). Sin credenciales: usa la sesión de ChatGPT de `~/.codex/auth.json`. `models` lee el catálogo del plan en vivo; `workspace-write` solo con `allow_write: true`. Ver `guides/mcp-codex.md`.  
 Ambas instancias gcloud usan el mismo binario con distintos `--project` y `--account`.  
 Ambas instancias postgres usan el mismo binario con distintos `--db`.  
-En **Cursor**, Lottie y Obsidian suelen ir en `~/.cursor/mcp.json` (global). Ver `guides/mcp-lottie-creator.md` y `guides/cursor.md`.
+En **Cursor**, Lottie suele ir en `~/.cursor/mcp.json` (global). Ver `guides/mcp-lottie-creator.md` y `guides/cursor.md`.
 
 ## Quirk importante: VSCode Extension
 
 La extensión VSCode de Claude Code **ignora** `~/.claude/mcp.json` y `~/.claude/settings.json`.
 Los MCPs se deben registrar directamente en `~/.claude.json` bajo `projects["/ruta/proyecto"]["mcpServers"]`.
 
-Usar `scripts/add-mcp-to-project.py` para registrar los MCPs en un proyecto nuevo.
+Usar `tools/add-mcp-to-project.py` para registrar los MCPs en un proyecto nuevo.
 
-## MCP Obsidian y vault
+## Vault (focusyn)
 
-El MCP `obsidian` expone el vault de Obsidian con estas herramientas:
-
-| Tool | Uso |
-|---|---|
-| `get_context` | Leer `wiki/CONTEXT.md` (convenciones globales); con `org="<org>"` añade el portal de la org — llamar siempre antes de crear o buscar notas |
-| `read_note` | Leer una nota por path relativo al vault |
-| `write_note` | Crear o reemplazar una nota completa |
-| `append_note` | Agregar contenido al final de una nota existente |
-| `search_notes` | Grep recursivo en `.md` del vault |
-| `list_notes` | Listar archivos `.md` de una carpeta |
-| `delete_note` | Eliminar nota o carpeta entera |
-| `add_attachment` | Copiar imagen/PDF al vault y retornar sintaxis `![[filename]]` |
-
-### Animaciones Lottie en el vault
-
-Con `lottiefiles-creator` activo: exportar desde Creator → `add_attachment` con el `.json` / `.lottie` → referenciar en la nota con `![[archivo]]`. Detalle: `guides/mcp-lottie-creator.md` (sección «Uso con Obsidian»).
+El vault se lee y se escribe con el MCP remoto `focusyn` (gateway con audit trail, GraphRAG y
+commit+push): `get_context` antes de crear o buscar notas, `find_notes`/`search_notes` para
+encontrar, `write_note`/`edit_note`/`append_note` para escribir y `add_attachment` para binarios.
+Detalle de las tools y del registro: `guides/mcp-focusyn.md`.
 
 ### Estructura del vault
 
@@ -165,4 +156,4 @@ La carpeta `wiki/` es un cerebro externo acumulativo — crece con cada fuente p
 - Los servidores MCP custom van en `~/.claude/mcp-servers/<nombre>/server.py`
 - El venv para los MCP Python es `~/Mrgenkko Skills/.venv`
 - Las service account keys van en `~/keys/<proyecto>/` (nunca en el repo)
-- La configuración de los MCPs va en `scripts/secrets.json` (gitignoreado); las **credenciales**, en el llavero del sistema, referenciadas como `keyring:<id>` (ver `guides/secrets.md`). Nunca un valor en el JSON ni en `~/.claude.json`
+- La configuración de los MCPs va en `config/mcps.json` (gitignoreado); las **credenciales**, en el llavero del sistema, referenciadas como `keyring:<id>` (ver `guides/secrets.md`). Nunca un valor en el JSON ni en `~/.claude.json`

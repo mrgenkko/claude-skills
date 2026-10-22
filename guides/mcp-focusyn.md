@@ -1,7 +1,7 @@
 # MCP `focusyn`
 
 MCP remoto **Streamable HTTP** del gateway `focusyn` (endpoint `/mcp`, in-process).
-**Reemplazo completo** del MCP `obsidian` raw: lecturas y escrituras del vault pasan
+Reemplazó al MCP `obsidian` raw (retirado oct-2026): lecturas y escrituras del vault pasan
 por el gateway (audit trail + GraphRAG). Reemplaza también al wrapper **stdio legacy**
 (`~/.claude/mcp-servers/focusyn/server.py`, retirado jun-2026).
 
@@ -19,8 +19,8 @@ que garantiza todo eso y, además, enriquece las lecturas con el grafo de conoci
   `search_notes` PREGUNTA (respuesta semántica sintetizada por el LLM) — ninguno es un grep.
 
 A partir de la migración de junio 2026, `focusyn` es el único MCP de Obsidian
-registrado en los proyectos activos. El binario `obsidian` raw se conserva en
-`~/.claude/mcp-servers/obsidian/` solo como fallback local.
+registrado. El `obsidian` raw quedó como fallback local hasta oct-2026, cuando se retiró
+del repo junto con el vault en disco.
 
 ## Tools expuestas
 
@@ -149,7 +149,7 @@ Para desarrollo del propio gateway, el fallback local sigue disponible en `:7415
 (`docker compose up -d` → contenedor `focusyn-gateway-1`, o `make dev` con `--reload`);
 en ese caso la URL es `http://localhost:7415/mcp/`.
 
-### 3. Registrar en `scripts/secrets.json`
+### 3. Registrar en `config/mcps.json`
 
 ```json
 {
@@ -180,7 +180,7 @@ claude mcp add --scope user --transport http focusyn \
 > Precedencia de scopes: **Local > Project > User**. No dejes un `focusyn` per-project
 > (en `projects[path].mcpServers`) o ganará sobre el global. Para un override puntual en
 > un proyecto sí puedes registrarlo local con
-> `python3 "scripts/add-mcp-to-project.py" /ruta/proyecto --only focusyn`.
+> `python3 "tools/add-mcp-to-project.py" /ruta/proyecto --only focusyn`.
 
 Después: **reiniciar Claude Code en VSCode** para que cargue el MCP.
 
@@ -253,6 +253,5 @@ asyncio.run(main())
 - MCP (in-process): `/home/melquiades/focusyn/src/focusyn/mcp_app.py` (montado en `main.py`)
 - Gateway: `/home/melquiades/focusyn/` (contenedor `focusyn-gateway-1`, `:7415`)
 - Registro global: `mcpServers.focusyn` (top-level) en `~/.claude.json` (user-scope)
-- Tooling de registro: `scripts/secrets.json` (entry `focusyn`) + `scripts/add-mcp-to-project.py`
-- Wrapper stdio legacy: **retirado** jun-2026 (antes en `~/.claude/mcp-servers/focusyn/` + `deployed/focusyn/`)
-- MCP raw (legacy, fallback): `guides/mcp-obsidian.md`
+- Tooling de registro: `config/mcps.json` (entry `focusyn`) + `tools/add-mcp-to-project.py`
+- Wrapper stdio legacy: **retirado** jun-2026 (antes en `~/.claude/mcp-servers/focusyn/` + `servers/focusyn/`)

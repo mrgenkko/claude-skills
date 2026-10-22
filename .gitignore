@@ -5,9 +5,12 @@ __pycache__/
 *.pyo
 
 # Secrets — nunca subir al repositorio
-scripts/secrets.json
-# Respaldo que deja `mcp-secrets.py migrate`: tiene los valores en texto plano
-scripts/secrets.json.bak
+config/*
+!config/*.example.json
+# Incluye el respaldo que deja `mcp-secrets.py migrate` (mcps.json.bak), con los
+# valores en texto plano
+# Ubicación vieja (antes de config/): por si vuelve con un respaldo
+scripts/secrets.json*
 
 # Contexto personal de Claude (usa CLAUDE.example.md como plantilla)
 .claude/settings.json

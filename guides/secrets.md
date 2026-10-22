@@ -2,7 +2,7 @@
 
 Las contraseñas y los tokens de los MCP **no viven en ningún archivo**: viven en el llavero del
 sistema operativo, que es GNOME Keyring en Ubuntu y el Administrador de credenciales en Windows.
-`scripts/secrets.json` guarda la configuración y, en cada campo secreto, solo una **referencia**:
+`config/mcps.json` guarda la configuración y, en cada campo secreto, solo una **referencia**:
 
 ```json
 { "name": "postgres-gz-prod", "type": "postgres", "host": "...", "password": "keyring:postgres-gz-prod/password" }
@@ -15,7 +15,7 @@ commit por error.
 ## Cómo llega la clave al MCP
 
 ```
-secrets.json  ──(solo "keyring:<id>")──►  add-mcp-to-project.py
+mcps.json  ──(solo "keyring:<id>")──►  add-mcp-to-project.py
                                               │ registra SIN valores
                                               ▼
   ~/.claude.json / .codex/config.toml:
@@ -25,7 +25,7 @@ secrets.json  ──(solo "keyring:<id>")──►  add-mcp-to-project.py
   mcp-launch.py ── lee el llavero ──► pone el valor en el entorno ──► os.execv(server.py)
 ```
 
-- **MCP locales (stdio):** `scripts/mcp-launch.py` lee las claves, las pone en el entorno y se
+- **MCP locales (stdio):** `tools/mcp-launch.py` lee las claves, las pone en el entorno y se
   reemplaza a sí mismo por el server (`execv`: mismo PID). En `ps` solo queda `python server.py`,
   sin claves ni ids.
 - **MCP remotos (focusyn):** Claude Code (`headersHelper`) y Codex (`http_headers_helper`) corren
@@ -35,7 +35,7 @@ secrets.json  ──(solo "keyring:<id>")──►  add-mcp-to-project.py
 
 Cada server lee su variable:
 
-| Tipo | Campo en `secrets.json` | Variable |
+| Tipo | Campo en `mcps.json` | Variable |
 |---|---|---|
 | postgres, redis | `password` | `MCP_PASSWORD` |
 | ssh | `password`, `sudo_password` | `MCP_PASSWORD`, `MCP_SUDO_PASSWORD` |
@@ -47,30 +47,30 @@ gcloud no figura en la tabla: `key_file` es la **ruta** a un JSON de service acc
 necesita el archivo. Esos JSON viven en `~/keys/`, con permisos `700` en la carpeta y `600` en los
 archivos.
 
-## `scripts/mcp-secrets.py`
+## `tools/mcp-secrets.py`
 
 Hay que correrlo con el Python del venv, porque necesita `keyring`:
 
 ```bash
 PY="$HOME/Mrgenkko Skills/.venv/bin/python"
-"$PY" scripts/mcp-secrets.py set postgres-gz-prod/password   # guarda o reemplaza; la pide sin mostrarla
-"$PY" scripts/mcp-secrets.py check                           # ¿cada keyring:<id> de secrets.json existe?
-"$PY" scripts/mcp-secrets.py list                            # ids en el llavero; marca los huérfanos
-"$PY" scripts/mcp-secrets.py delete vieja/clave              # borra (avisa si un MCP la usa)
-"$PY" scripts/mcp-secrets.py migrate --dry-run               # qué valores en texto plano pasaría
-"$PY" scripts/mcp-secrets.py migrate                         # los pasa, verifica y reescribe secrets.json
-"$PY" scripts/mcp-secrets.py migrate --finalize              # borra el secrets.json.bak que deja migrate
+"$PY" tools/mcp-secrets.py set postgres-gz-prod/password   # guarda o reemplaza; la pide sin mostrarla
+"$PY" tools/mcp-secrets.py check                           # ¿cada keyring:<id> de mcps.json existe?
+"$PY" tools/mcp-secrets.py list                            # ids en el llavero; marca los huérfanos
+"$PY" tools/mcp-secrets.py delete vieja/clave              # borra (avisa si un MCP la usa)
+"$PY" tools/mcp-secrets.py migrate --dry-run               # qué valores en texto plano pasaría
+"$PY" tools/mcp-secrets.py migrate                         # los pasa, verifica y reescribe mcps.json
+"$PY" tools/mcp-secrets.py migrate --finalize              # borra el mcps.json.bak que deja migrate
 ```
 
 Nunca imprime valores. No se llama `secrets.py` porque ese nombre taparía el módulo `secrets` de
-la stdlib para todo lo que corre desde `scripts/`.
+la stdlib para todo lo que corre desde `tools/`.
 
 También se ven desde la interfaz: **Contraseñas y claves → Inicio de sesión**, servicio `mrgenkko-mcp`.
 
 ## Tareas habituales
 
 **Un MCP nuevo con clave:**
-1. Agregar la entrada en `secrets.json` con `"password": "keyring:<nombre>/password"` (o el campo
+1. Agregar la entrada en `mcps.json` con `"password": "keyring:<nombre>/password"` (o el campo
    que corresponda según la tabla).
 2. `mcp-secrets.py set <nombre>/password`
 3. `add-mcp-to-project.py /ruta/al/proyecto --only <nombre>`
@@ -84,11 +84,11 @@ entrada por instancia; compartir una clave es una decisión que se toma a mano.
 
 **Re-registrar todo** (después de cambiar el formato de registro, o para limpiar):
 ```bash
-"$PY" scripts/add-mcp-to-project.py --sweep --dry-run   # muestra qué cambia y avisa de todo lo que no sean credenciales
-"$PY" scripts/add-mcp-to-project.py --sweep
+"$PY" tools/add-mcp-to-project.py --sweep --dry-run   # muestra qué cambia y avisa de todo lo que no sean credenciales
+"$PY" tools/add-mcp-to-project.py --sweep
 ```
 `--sweep` solo actualiza los MCPs que ya están en cada scope (Claude y Codex): no agrega ninguno y
-no toca los que no salen de `secrets.json`.
+no toca los que no salen de `mcps.json`.
 Valida todo antes de escribir (configs trackeados en git, marcadores rotos): si algo falla, no
 escribe nada. Si encuentra cambios que **no** son de credenciales, los lista y se frena: hay que
 volver a correrlo con `--yes`. No toca el trust de Codex ni los `.gitignore`, y regenera los helpers
@@ -118,7 +118,7 @@ desbloqueo: el lanzador serializa las lecturas con un lock en `$XDG_RUNTIME_DIR`
   el mismo usuario (permisos `0400`); `ps` y los demás usuarios no la ven. Para cerrarlo del todo
   habría que pasar la clave por un pipe en vez de por el entorno.
 - **Los MCP registrados a mano** (por ejemplo, uno http con un `Authorization` fijo) no pasan por
-  `secrets.json`, así que su clave sigue en texto plano en `~/.claude.json`.
+  `mcps.json`, así que su clave sigue en texto plano en `~/.claude.json`.
 
 ## Detalles de plataforma
 

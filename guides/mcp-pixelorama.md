@@ -1,6 +1,6 @@
 # MCP Pixelorama — dibujar pixel art y entregarlo en `.pxo`
 
-Servidor: `~/.claude/mcp-servers/pixelorama/server.py` (fuente en `deployed/pixelorama/`).
+Servidor: `~/.claude/mcp-servers/pixelorama/server.py` (fuente en `servers/pixelorama/`).
 Versión 0.1.0. Depende de `Pillow>=10` y `mcp>=1.0`, en el venv de este repo.
 
 ## Por qué no "maneja la app"
@@ -94,10 +94,10 @@ paleta del objeto y no la del fondo.
 ## Registrarlo en un proyecto
 
 ```bash
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto --only pixelorama
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto --only pixelorama
 ```
 
-La instancia es **genérica**: sin `workdir` en `secrets.json`, las rutas relativas se
+La instancia es **genérica**: sin `workdir` en `mcps.json`, las rutas relativas se
 resuelven contra el directorio desde el que el cliente MCP arranca el server, o sea el
 proyecto. Fijar `workdir` solo tiene sentido para atarlo a un repo concreto.
 

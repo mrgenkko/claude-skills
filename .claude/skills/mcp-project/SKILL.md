@@ -9,7 +9,7 @@ allowed-tools: Bash, Read
 
 La extensión VSCode de Claude Code ignora `~/.claude/mcp.json` y lee los MCPs desde `~/.claude.json` por proyecto. Codex CLI usa otro formato y otro archivo: `<proyecto>/.codex/config.toml`. Esta skill administra ambos con el mismo script.
 
-**Script:** `~/Mrgenkko Skills/scripts/add-mcp-to-project.py`  
+**Script:** `~/Mrgenkko Skills/tools/add-mcp-to-project.py`  
 **Python:** `~/Mrgenkko Skills/.venv/bin/python`
 
 ## Argumentos
@@ -36,7 +36,7 @@ Sufijo opcional en cualquier operación; por defecto solo Claude Code:
 
 Con `--codex` el script además marca el proyecto como `trusted` en `~/.codex/config.toml` (sin eso Codex ignora el archivo sin avisar) y agrega `.codex/` al `.gitignore` del repo: con las claves en el llavero el TOML ya no lleva ninguna, pero una entrada que siga en texto plano sí.
 
-**Credenciales:** viven en el llavero del sistema, no en `secrets.json` (ahí solo `keyring:<id>`). Si el script avisa `credenciales en texto plano`, sugerir `mcp-secrets.py migrate`. Si un MCP no arranca con «keyring:<id> no existe», falta cargarla: `mcp-secrets.py set <id>` — **nunca** pedirle al usuario que pegue la clave en el chat. Ver `guides/secrets.md`.
+**Credenciales:** viven en el llavero del sistema, no en `mcps.json` (ahí solo `keyring:<id>`). Si el script avisa `credenciales en texto plano`, sugerir `mcp-secrets.py migrate`. Si un MCP no arranca con «keyring:<id> no existe», falta cargarla: `mcp-secrets.py set <id>` — **nunca** pedirle al usuario que pegue la clave en el chat. Ver `guides/secrets.md`.
 
 ## Resolución de ruta de proyecto
 
@@ -44,7 +44,7 @@ Si `<proyecto>` **no empieza con `/`**, buscar en los proyectos registrados en `
 
 Para obtener la lista de proyectos disponibles:
 ```bash
-"$HOME/Mrgenkko Skills/.venv/bin/python" "$HOME/Mrgenkko Skills/scripts/add-mcp-to-project.py"
+"$HOME/Mrgenkko Skills/.venv/bin/python" "$HOME/Mrgenkko Skills/tools/add-mcp-to-project.py"
 ```
 
 ## Comandos por operación
@@ -52,7 +52,7 @@ Para obtener la lista de proyectos disponibles:
 Variables base (sustituir en los comandos):
 ```
 PYTHON="$HOME/Mrgenkko Skills/.venv/bin/python"
-SCRIPT="$HOME/Mrgenkko Skills/scripts/add-mcp-to-project.py"
+SCRIPT="$HOME/Mrgenkko Skills/tools/add-mcp-to-project.py"
 ```
 
 ### list
@@ -72,7 +72,7 @@ print('\n'.join(mcps) if mcps else '(sin MCPs registrados)')
 
 ### add
 ```bash
-# Todos los MCPs de secrets.json (omite existentes):
+# Todos los MCPs de mcps.json (omite existentes):
 "$PYTHON" "$SCRIPT" /ruta/al/proyecto
 
 # Solo algunos MCPs:
@@ -92,7 +92,7 @@ print('\n'.join(mcps) if mcps else '(sin MCPs registrados)')
 ```
 
 ### sweep (todos los proyectos)
-Re-registra, en cada scope donde ya están, los MCPs de `secrets.json` (Claude y Codex). No agrega ninguno. Correr siempre primero el `--dry-run` y mostrar al usuario el bloque «OJO: además de las credenciales…» si aparece:
+Re-registra, en cada scope donde ya están, los MCPs de `mcps.json` (Claude y Codex). No agrega ninguno. Correr siempre primero el `--dry-run` y mostrar al usuario el bloque «OJO: además de las credenciales…» si aparece:
 ```bash
 "$PYTHON" "$SCRIPT" --sweep --dry-run
 "$PYTHON" "$SCRIPT" --sweep
@@ -128,4 +128,4 @@ Si un MCP no aparece, lo más probable es que el proyecto no esté `trusted` en 
 
 ## MCPs disponibles
 
-Los MCPs disponibles están definidos en `~/Mrgenkko Skills/scripts/secrets.json`. Ejecutar el script sin argumentos para ver la lista completa junto con los proyectos actuales.
+Los MCPs disponibles están definidos en `~/Mrgenkko Skills/config/mcps.json`. Ejecutar el script sin argumentos para ver la lista completa junto con los proyectos actuales.

@@ -2,7 +2,7 @@
 
 MCP custom en Python sobre **Playwright**, mismo patrón que `ssh`/`redis`: un solo
 binario (`~/.claude/mcp-servers/webprobe/server.py`) que se registra vía
-`secrets.json` + `add-mcp-to-project.py` (o la skill `/mcp-project`). Resuelve dos
+`mcps.json` + `add-mcp-to-project.py` (o la skill `/mcp-project`). Resuelve dos
 dolores al probar landings desde Claude Code:
 
 1. **No gastar contexto** verificando si el browser está activo — el lifecycle es
@@ -94,7 +94,7 @@ punta a punta — pasar el login y recorrer crear → previsualizar → aplicar 
 | `wait_for` | `wait_for(selector, state?, nth?)` | sincroniza pasos; **no muta** (sin gate). |
 
 **Gate `allow_interact`** (default `true`, patrón del `allow_headed`): registrá con
-`--forbid-interact` (`allow_interact:false` en `secrets.json`) para una instancia
+`--forbid-interact` (`allow_interact:false` en `mcps.json`) para una instancia
 **solo-medición** que rechaza las tools que mutan (no a `wait_for`, que solo espera).
 `status()` muestra `interact=true|false`.
 
@@ -246,7 +246,7 @@ Detalles del modelo:
   `load_storage_state`): el iPhone vuelve como iPhone.
 - **Reaper**: un device sin tabs cierra su context (libera RAM); el motor sobrevive si le queda
   algún otro device.
-- **`--device`** en `secrets.json` fija el device por defecto de la instancia (default: desktop).
+- **`--device`** en `mcps.json` fija el device por defecto de la instancia (default: desktop).
   Es opcional: lo normal es que el agente lo pase por tab.
 - **Incompatible con `--persistent-profile`** (ese modo abre un único context fijo): el server
   devuelve un mensaje claro sugiriendo otro motor.
@@ -350,7 +350,7 @@ absolutos que predigan el dispositivo real.
 
 ## headless vs headed
 
-`headless` en `secrets.json` es solo el **modo de arranque**. El agente lo cambia en
+`headless` en `mcps.json` es solo el **modo de arranque**. El agente lo cambia en
 runtime con `set_mode(headed=true/false)` (hace teardown + relaunch). El gate es la
 capacidad `allow_headed` (default `true`): si la ponés en `false` (ej. server sin
 display), `set_mode(headed=true)` se rechaza. **Patrón idéntico al `allow_flush` de
@@ -393,7 +393,7 @@ visual, y también lo que corresponde si exponés el MCP por HTTP a otra máquin
 `return="path"` devuelve la ruta (token-cheap, requiere `Read` aparte para verla); conviene
 en corridas largas con muchas capturas donde no hace falta ver cada una.
 
-## Configuración en `secrets.json`
+## Configuración en `mcps.json`
 
 ```json
 {
@@ -421,7 +421,7 @@ Desde v0.5.6, además: `device_class` (capacidad por defecto: `desktop`\|`flagsh
 `low_end`; default `desktop` = sin throttling, comportamiento histórico) y `gpu_tier`
 (`auto`\|`hardware`\|`software`; default `auto`). Ambos son **defaults de la instancia** — lo
 normal es dejarlos y que el agente los pase por tab / con `set_mode`. Fijar
-`gpu_tier: "hardware"` en `secrets.json` tiene sentido si vas a medir WebGL seguido: evita
+`gpu_tier: "hardware"` en `mcps.json` tiene sentido si vas a medir WebGL seguido: evita
 que las mediciones arranquen en SwiftShader sin que nadie lo note.
 
 ## Requisitos
@@ -447,7 +447,7 @@ localizar el paquete libicu74"*: no falta, dejó de existir. La solución es tra
 Noble al `sys/lib` del propio bundle, que sus wrappers ya tienen en `LD_LIBRARY_PATH`:
 
 ```bash
-scripts/fix-webkit-libs-ubuntu26.sh   # sin sudo, no toca el sistema
+servers/webprobe/fix-webkit-libs-ubuntu26.sh   # sin sudo, no toca el sistema
 ```
 
 Reejecutalo después de cada `playwright install webkit`, que borra el bundle y se lleva las libs.
@@ -468,14 +468,14 @@ nuevas salen sanas. Solo importa si registrás una config a mano.
 ## Instalación
 
 ```bash
-bash "/home/melquiades/Mrgenkko Skills/scripts/install-webprobe-mcp.sh"
+bash "/home/melquiades/Mrgenkko Skills/servers/webprobe/install.sh"
 # → pip install playwright==1.49.0 en el venv del repo
 # → playwright install chromium firefox webkit (los 3 motores, en ~/.cache/ms-playwright)
 # → playwright install-deps (libs del SO; requiere sudo — si no hay, avisa el comando para webkit)
 # → copia server.py a ~/.claude/mcp-servers/webprobe/
 
 # En Ubuntu 26.04, además (ver "WebKit en Ubuntu 26.04" arriba):
-bash "/home/melquiades/Mrgenkko Skills/scripts/fix-webkit-libs-ubuntu26.sh"
+bash "/home/melquiades/Mrgenkko Skills/servers/webprobe/fix-webkit-libs-ubuntu26.sh"
 ```
 
 > El MCP es de vida larga: editar `server.py` **no** recarga el proceso vivo. Tras actualizar
@@ -489,7 +489,7 @@ bash "/home/melquiades/Mrgenkko Skills/scripts/fix-webkit-libs-ubuntu26.sh"
 /mcp-project add lait-landing-02 webprobe
 
 # o directo
-python3 "/home/melquiades/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto --only webprobe
+python3 "/home/melquiades/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto --only webprobe
 ```
 
 Reiniciar la extensión VSCode para que cargue.
@@ -546,13 +546,13 @@ set_mode(headed=true)                   # (opcional) ver a ojo con ventana real 
 → El Chromium murió (lo cerraste, crash, OOM). Es esperado: la siguiente llamada lo relanza solo.
 
 **`set_mode(headed) deshabilitado ... (allow_headed=false)`**
-→ La instancia se registró con `allow_headed:false`. Cambiá a `true` en `secrets.json` y re-registrá con `--update`.
+→ La instancia se registró con `allow_headed:false`. Cambiá a `true` en `mcps.json` y re-registrá con `--update`.
 
 **`button_latency: no se capturó latencia`**
 → El click navega a otra página o no dispara repaint. Probá sobre un botón que cambie estado en la misma página.
 
 **El MCP no aparece en Claude Code (VSCode)**
-→ Verificar que está en `~/.claude.json` (no en `settings.json`) y reiniciar la extensión. Confirmar que `playwright` está instalado en el venv (`scripts/install-webprobe-mcp.sh`).
+→ Verificar que está en `~/.claude.json` (no en `settings.json`) y reiniciar la extensión. Confirmar que `playwright` está instalado en el venv (`servers/webprobe/install.sh`).
 
 **`goto` devuelve `ok 200` pero `⚠ redirected_to: ...`**
 → La URL **final ≠ la pedida**: un guard de auth (SPA) o un redirect HTTP te movió (típico: ruta protegida → `/login`). El `200` es del documento que sí cargó, pero no estás donde pediste. Autenticá (seed-token / form) y reintentá.

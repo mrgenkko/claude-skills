@@ -9,7 +9,7 @@ allowed-tools: mcp__codex__ask, mcp__codex__reply, mcp__codex__fork, mcp__codex_
 
 El MCP `codex` envuelve `codex exec` con la sesión de ChatGPT que el usuario ya tiene iniciada (sin `OPENAI_API_KEY`). Cada conversación es un **thread** de Codex: `ask` lo abre, `reply` lo continúa y Codex recuerda todo lo anterior.
 
-**Server:** `~/.claude/mcp-servers/codex/server.py` (fuente: `deployed/codex/`). Guía completa: `guides/mcp-codex.md`.
+**Server:** `~/.claude/mcp-servers/codex/server.py` (fuente: `servers/codex/`). Guía completa: `guides/mcp-codex.md`.
 
 Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este proyecto: `/mcp-project add <proyecto> codex` y recargar VSCode.
 
@@ -79,7 +79,7 @@ Con `schema` (un JSON Schema con `additionalProperties: false` y todos los campo
 | `usage limit` | se agotó la cuota: avisá al usuario, no reintentes en bucle |
 | la sesión venció | el usuario corre `codex login` (es interactivo: no lo hagas vos) |
 | «no puedo leer» en modo agente | reintentá con `gpt-5.6-terra` o con más esfuerzo |
-| `Bloqueado: workspace-write` | el usuario decide si habilita `allow_write` en `secrets.json` |
+| `Bloqueado: workspace-write` | el usuario decide si habilita `allow_write` en `mcps.json` |
 | `no conozco el thread` | `threads` lista los abiertos desde el MCP |
 | `[timeout]` | `timeout` más alto (máx. 3600 s) o partí la tarea |
 

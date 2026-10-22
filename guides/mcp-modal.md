@@ -1,8 +1,8 @@
 # MCP Modal — apps, endpoints de inferencia y costo en modal.com
 
-Servidor: `~/.claude/mcp-servers/modal/server.py` (fuente en `deployed/modal/`).
+Servidor: `~/.claude/mcp-servers/modal/server.py` (fuente en `servers/modal/`).
 Versión 0.1.4. Envuelve la CLI `modal` (probado contra **1.5.5**), instalada en el venv
-de este repo. Instalar con `scripts/install-modal-mcp.sh`.
+de este repo. Instalar con `servers/modal/install.sh`.
 
 ## Por qué el token va por env (y no hay `modal setup`)
 
@@ -17,7 +17,7 @@ tocar config local.
 Consecuencia práctica: **`modal setup` y `modal token new` están bloqueados** y no hacen
 falta. El token se genera una vez en el dashboard (`Settings → API Tokens`) y se guarda en el
 llavero del sistema (`mcp-secrets.py set modal-<ws>/token_id` y `.../token_secret`). El
-lanzador (`scripts/mcp-launch.py`) lo pone en el entorno del server al arrancar, nunca en
+lanzador (`tools/mcp-launch.py`) lo pone en el entorno del server al arrancar, nunca en
 `args`: la línea de comandos de un proceso la lee cualquier usuario con `ps aux`, mientras que
 `/proc/<pid>/environ` es 0400 del dueño. Ver [secrets.md](secrets.md).
 
@@ -68,7 +68,7 @@ hardware se prende recién cuando se invoca una función. Por eso vive en `allow
 Todas aceptan `environment` (default el de la instancia) y las de listado devuelven
 **`--json` por defecto** (`json: false` da la tabla de rich).
 
-## Config en `secrets.json`
+## Config en `mcps.json`
 
 ```json
 {
@@ -95,8 +95,8 @@ server (900 s), para que gane el mensaje `[timeout]` del MCP en vez del corte se
 
 ```bash
 # instalar y registrar
-scripts/install-modal-mcp.sh
-python3 scripts/add-mcp-to-project.py /ruta/al/proyecto --only modal-mrgenkko
+servers/modal/install.sh
+python3 tools/add-mcp-to-project.py /ruta/al/proyecto --only modal-mrgenkko
 ```
 
 ## Credenciales: dos defensas

@@ -34,7 +34,7 @@ No requiere API key — hace falta Creator abierto en el browser con el bridge M
 Desde el repo o a mano:
 
 ```bash
-bash ~/Mrgenkko\ Skills/scripts/install-lottie-mcp.sh
+bash ~/Mrgenkko\ Skills/servers/lottie/install.sh
 ```
 
 Equivalente manual:
@@ -77,7 +77,7 @@ Detalle del formato global: `guides/cursor.md`.
 La extensión VSCode **no** lee `~/.cursor/mcp.json`. Registrar en `~/.claude.json` bajo `projects["/ruta/absoluta"]["mcpServers"]`:
 
 ```bash
-claude mcp add lottiefiles-creator -- "${HOME}/Mrgenkko Skills/scripts/run-lottie-mcp.sh"
+claude mcp add lottiefiles-creator -- "${HOME}/Mrgenkko Skills/servers/lottie/run.sh"
 ```
 
 O manualmente:
@@ -85,15 +85,15 @@ O manualmente:
 ```json
 "lottiefiles-creator": {
   "type": "stdio",
-  "command": "/home/TU_USUARIO/Mrgenkko Skills/scripts/run-lottie-mcp.sh",
+  "command": "/home/TU_USUARIO/Mrgenkko Skills/servers/lottie/run.sh",
   "args": [],
   "env": {}
 }
 ```
 
-El script `scripts/run-lottie-mcp.sh` delega al mismo `index.mjs` instalado en `~/.claude/mcp-servers/lottie/`.
+El script `servers/lottie/run.sh` delega al mismo `index.mjs` instalado en `~/.claude/mcp-servers/lottie/`.
 
-Usar `scripts/add-mcp-to-project.py` solo para MCPs definidos en `secrets.json` (Python). Lottie se registra aparte.
+Usar `tools/add-mcp-to-project.py` solo para MCPs definidos en `mcps.json` (Python). Lottie se registra aparte.
 
 ## Activar la conexión en el browser
 
@@ -102,22 +102,22 @@ Usar `scripts/add-mcp-to-project.py` solo para MCPs definidos en `secrets.json` 
 3. Mensaje **"Local MCP bridge connected"** en verde
 4. Si falla: recargar ventana de **Cursor** o VSCode (el IDE levanta el proceso stdio)
 
-## Uso con Obsidian
+## Uso con el vault (focusyn)
 
-Con **`obsidian`** y **`lottiefiles-creator`** activos en el mismo agente:
+Con **`focusyn`** y **`lottiefiles-creator`** activos en el mismo agente:
 
 1. **Lottie**: diseñar o editar la animación en Creator; exportar JSON o dotLottie al disco (o copiar ruta del export).
 2. **focusyn**: subí el archivo al NAS vía el gateway (fuera de Git) — CLI `focusyn attachment upload --file <ruta> --vault <v> --alt "<descripción>"` (streaming, recomendado) o `add_attachment(content_base64, vault, filename, alt="<descripción>")` si es chico; devuelve `markdown_ref` (`![alt](/v1/attachment/{file_id})`).
 3. **focusyn** `write_note` / `append_note` / `edit_note`: pega el `markdown_ref` en la nota con alt text que describa la animación, no solo el nombre del archivo.
 
-Antes de crear notas nuevas, `get_context` en Obsidian (convenciones del vault). Ver `guides/mcp-obsidian.md`.
+Antes de crear notas nuevas, `get_context` en focusyn (convenciones del vault). Ver `guides/mcp-focusyn.md`.
 
 ## Scripts en este repo
 
 | Script | Uso |
 |--------|-----|
-| `scripts/install-lottie-mcp.sh` | Instala el paquete en `~/.claude/mcp-servers/lottie/` |
-| `scripts/run-lottie-mcp.sh` | Arranque para Claude Code / terminal (misma entrada `index.mjs`) |
+| `servers/lottie/install.sh` | Instala el paquete en `~/.claude/mcp-servers/lottie/` |
+| `servers/lottie/run.sh` | Arranque para Claude Code / terminal (misma entrada `index.mjs`) |
 
 ## Troubleshooting
 
@@ -127,7 +127,7 @@ Antes de crear notas nuevas, `get_context` en Obsidian (convenciones del vault).
 | MCP no arranca / command not found | Verificar instalación: `ls ~/.claude/mcp-servers/lottie/node_modules/@lottiefiles/creator-mcp/dist/index.mjs` |
 | Bridge desconectado en Creator | Recargar IDE; comprobar toggle MCP en Settings del IDE |
 | Puerto 3847 en uso | Otra instancia del MCP abierta; cerrar procesos `creator-mcp` o reiniciar IDE |
-| Falta instalación al usar `run-lottie-mcp.sh` | Ejecutar `install-lottie-mcp.sh` |
+| Falta instalación al usar `servers/lottie/run.sh` | Ejecutar `servers/lottie/install.sh` |
 
 ## Requisitos
 

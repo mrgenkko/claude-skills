@@ -67,7 +67,7 @@ pip install mcp psycopg2-binary
 
 ### Estructura mínima
 
-Ver `examples/mcp-database/server.py` para el código completo.
+Ver `servers/postgres/server.py` para el código completo.
 
 ### Configuración en `~/.claude.json`
 
@@ -95,16 +95,16 @@ Ver `examples/mcp-database/server.py` para el código completo.
 }
 ```
 
-Con `--password=` la clave queda en texto plano en `~/.claude.json` y visible en `ps aux`. El postgres de este repo también la acepta por entorno (`MCP_PASSWORD`), que es como la pasa `scripts/mcp-launch.py` desde el llavero del sistema: ver [secrets.md](secrets.md).
+Con `--password=` la clave queda en texto plano en `~/.claude.json` y visible en `ps aux`. El postgres de este repo también la acepta por entorno (`MCP_PASSWORD`), que es como la pasa `tools/mcp-launch.py` desde el llavero del sistema: ver [secrets.md](secrets.md).
 
 ---
 
 ## Agregar a un proyecto con el script
 
-Editar `scripts/add-mcp-to-project.py` para incluir el nuevo MCP en `MCP_SERVERS`, luego:
+Editar `tools/add-mcp-to-project.py` para incluir el nuevo MCP en `MCP_SERVERS`, luego:
 
 ```bash
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto
 ```
 
 ---

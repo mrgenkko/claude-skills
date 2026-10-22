@@ -38,7 +38,7 @@ no aceptan `--account`) terminan ejecutándose con la SA equivocada. Detalle com
 problema en la wiki del vault: `wiki/herramientas/mcps/mcp-gcloud.md`.
 
 Solución: dar a cada MCP su propio `~/.config/gcloud` vía la variable de entorno
-`CLOUDSDK_CONFIG`. En `secrets.json` se declara con el campo `config_dir`; el script
+`CLOUDSDK_CONFIG`. En `mcps.json` se declara con el campo `config_dir`; el script
 `add-mcp-to-project.py` lo inyecta como `env.CLOUDSDK_CONFIG` en `~/.claude.json`.
 
 ```json
@@ -124,7 +124,7 @@ El venv de MCPs: `~/Mrgenkko Skills/.venv`
 Si el proyecto usa los MCPs estándar:
 
 ```bash
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto
 ```
 
 ---
@@ -154,7 +154,7 @@ gcloud services enable \
   --project=<proyecto>
 ```
 
-### Añadir el servidor al script `scripts/add-mcp-to-project.py`
+### Añadir el servidor al script `tools/add-mcp-to-project.py`
 
 Agregar una entrada en `MCP_SERVERS`:
 
@@ -191,7 +191,7 @@ Dos límites actúan en serie — el efectivo es el menor:
 
 Por eso el campo cliente se fija en `320000` (320s), **por encima** del tope del server
 (300s): así ante un comando largo gana el mensaje limpio del server y no el corte seco del
-cliente. En `secrets.json` se declara con `timeout_ms`; `add-mcp-to-project.py` lo emite
+cliente. En `mcps.json` se declara con `timeout_ms`; `add-mcp-to-project.py` lo emite
 como el campo `timeout` de la entrada del MCP.
 
 > **Mutaciones (IAM bindings, deploys en lote): NO usar loops largos en un solo `shell`.**
@@ -202,7 +202,7 @@ como el campo `timeout` de la entrada del MCP.
 
 ## Extender el servidor con nuevas tools
 
-Editar `deployed/gcloud/server.py` (o el original en `~/.claude/mcp-servers/gcloud/server.py`).
+Editar `servers/gcloud/server.py` (o el original en `~/.claude/mcp-servers/gcloud/server.py`).
 
 ### Agregar un tool nuevo
 

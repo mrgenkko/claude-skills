@@ -2,7 +2,7 @@
 
 MCP custom en Python, mismo patrón que `postgres` y `ssh`: un solo binario
 (`~/.claude/mcp-servers/redis/server.py`) reutilizado en varias instancias con
-distintos `--host`/`--db`/`--name`. Se registra vía `secrets.json` +
+distintos `--host`/`--db`/`--name`. Se registra vía `mcps.json` +
 `add-mcp-to-project.py` (o la skill `/mcp-project`).
 
 ## Tools que expone
@@ -17,14 +17,14 @@ distintos `--host`/`--db`/`--name`. Se registra vía `secrets.json` +
 
 A diferencia de Postgres, `FLUSHALL`/`FLUSHDB` son **irreversibles** y borran toda
 la base. Por eso el `command` los **bloquea por defecto**. Para habilitarlos en una
-instancia concreta, poner `"allow_flush": true` en su entrada de `secrets.json` y
+instancia concreta, poner `"allow_flush": true` en su entrada de `mcps.json` y
 re-registrar el proyecto con `--update`.
 
 El bloqueo solo cubre `FLUSHALL`/`FLUSHDB`. Comandos destructivos puntuales como
 `DEL`, `EXPIRE` o `SET` sobre una key existente pasan libres (igual que un `DELETE`
 en el MCP de postgres).
 
-## Configuración en `secrets.json`
+## Configuración en `mcps.json`
 
 ```json
 {
@@ -53,7 +53,7 @@ Multi-instancia: igual que postgres con varias DB, registrar `redis-cache`,
 /mcp-project add mi-proyecto redis-mi-cache
 
 # o directo
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto --only redis-mi-cache
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto --only redis-mi-cache
 ```
 
 Reiniciar la extensión VSCode para que cargue.
@@ -79,15 +79,15 @@ Reiniciar la extensión VSCode para que cargue.
 
 El oficial (Python, mantenido por Redis Inc.) es completo y soporta vector search,
 pero trae su propio esquema de config por env vars que no encaja con el patrón
-multi-instancia de `secrets.json` + `add-mcp-to-project.py`. El custom mantiene la
-consistencia con gcloud/postgres/ssh/obsidian y da control total sobre qué tools se
+multi-instancia de `mcps.json` + `add-mcp-to-project.py`. El custom mantiene la
+consistencia con gcloud/postgres/ssh/gh y da control total sobre qué tools se
 exponen. Considerar el oficial si en el futuro se necesita RAG/vector search sobre
 Redis sin escribir código.
 
 ## Troubleshooting
 
 **`Error Redis: Authentication required`**
-→ Falta `password`. Va en el llavero: `"password": "keyring:redis-<nombre>/password"` en `secrets.json` y `mcp-secrets.py set redis-<nombre>/password` (ver [secrets.md](secrets.md)).
+→ Falta `password`. Va en el llavero: `"password": "keyring:redis-<nombre>/password"` en `mcps.json` y `mcp-secrets.py set redis-<nombre>/password` (ver [secrets.md](secrets.md)).
 
 **`Error Redis: Connection refused`**
 → Verificar host/puerto y que Redis acepte conexiones remotas (`bind` y `protected-mode`).

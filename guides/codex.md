@@ -1,6 +1,6 @@
 # Guía: MCP en Codex CLI (por proyecto)
 
-Codex CLI usa **otro archivo y otro formato** que la extensión VSCode de Claude Code: TOML en vez de JSON, y sus propios nombres de campo. Esta guía documenta cómo replicar en Codex el mismo mapeo proyecto → MCPs que ya existe en `~/.claude.json`, con la misma fuente de verdad (`scripts/secrets.json`).
+Codex CLI usa **otro archivo y otro formato** que la extensión VSCode de Claude Code: TOML en vez de JSON, y sus propios nombres de campo. Esta guía documenta cómo replicar en Codex el mismo mapeo proyecto → MCPs que ya existe en `~/.claude.json`, con la misma fuente de verdad (`config/mcps.json`).
 
 Verificado contra **codex-cli 0.148.0-alpha.9**.
 
@@ -35,7 +35,7 @@ Si no lo está, ignora el archivo entero **sin ningún warning**: los MCPs simpl
 
 ### 2. El archivo vive dentro del repo
 
-Con las credenciales en el llavero ([secrets.md](secrets.md)), el TOML **ya no lleva ninguna**: solo `--secret VAR=keyring:<id>` para el lanzador, y `http_headers_helper` para focusyn. Pero una entrada que siga en texto plano en `secrets.json` todavía escribe `--password=` o `GH_TOKEN` en `<repo>/.codex/config.toml`, a un `git add .` de publicarse. Por eso los guards siguen:
+Con las credenciales en el llavero ([secrets.md](secrets.md)), el TOML **ya no lleva ninguna**: solo `--secret VAR=keyring:<id>` para el lanzador, y `http_headers_helper` para focusyn. Pero una entrada que siga en texto plano en `mcps.json` todavía escribe `--password=` o `GH_TOKEN` en `<repo>/.codex/config.toml`, a un `git add .` de publicarse. Por eso los guards siguen:
 
 - agrega `.codex/` al `.gitignore` del repo,
 - **aborta** si `.codex/config.toml` ya está trackeado en git (y te dice cómo sacarlo del índice),
@@ -49,7 +49,7 @@ Si un config llegó a viajar a un remoto, rotá las credenciales: sacarlo del í
 
 ```bash
 PYTHON="$HOME/Mrgenkko Skills/.venv/bin/python"
-SCRIPT="$HOME/Mrgenkko Skills/scripts/add-mcp-to-project.py"
+SCRIPT="$HOME/Mrgenkko Skills/tools/add-mcp-to-project.py"
 
 # Solo Codex
 "$PYTHON" "$SCRIPT" /ruta/al/proyecto --target codex --only gh-lait,webprobe
@@ -57,7 +57,7 @@ SCRIPT="$HOME/Mrgenkko Skills/scripts/add-mcp-to-project.py"
 # Claude y Codex a la vez (recomendado: no derivan)
 "$PYTHON" "$SCRIPT" /ruta/al/proyecto --target both --only gh-lait,webprobe
 
-# Actualizar tras cambiar secrets.json
+# Actualizar tras cambiar mcps.json
 "$PYTHON" "$SCRIPT" /ruta/al/proyecto --target both --update
 
 # Re-registrar en TODOS los proyectos donde ya están (Claude + Codex)
@@ -85,7 +85,7 @@ model = "gpt-5.6-sol"          # tuyo, se conserva
 [mcp_servers."gh-lait"]
 command = "/home/melquiades/Mrgenkko Skills/.venv/bin/python"
 args = [
-    "/home/melquiades/Mrgenkko Skills/scripts/mcp-launch.py",
+    "/home/melquiades/Mrgenkko Skills/tools/mcp-launch.py",
     "--secret",
     "GH_TOKEN=keyring:gh-lait/token",
     "--",
@@ -146,7 +146,7 @@ Los candidatos de config son `mcp_servers.<name>.approval_mode` y `default_tools
 
 ## Generar imágenes desde Claude (`/codex-imagegen`)
 
-Claude Code no genera imágenes; el `image_gen` integrado de Codex sí, con la sesión de ChatGPT (sin `OPENAI_API_KEY`). La skill `/codex-imagegen` lo envuelve en `scripts/codex-imagegen.py`: Claude escribe el prompt, Codex llama a `image_gen` con ese texto tal cual, y la imagen sale con su `.prompt.txt` al lado. Verificado contra **codex-cli 0.160.0** (2026-10-03): generación, edición con imagen de referencia y modo `--rewrite`, ~45 s por imagen con `gpt-6-astra` en `high`.
+Claude Code no genera imágenes; el `image_gen` integrado de Codex sí, con la sesión de ChatGPT (sin `OPENAI_API_KEY`). La skill `/codex-imagegen` lo envuelve en `.claude/skills/codex-imagegen/codex-imagegen.py`: Claude escribe el prompt, Codex llama a `image_gen` con ese texto tal cual, y la imagen sale con su `.prompt.txt` al lado. Verificado contra **codex-cli 0.160.0** (2026-10-03): generación, edición con imagen de referencia y modo `--rewrite`, ~45 s por imagen con `gpt-6-astra` en `high`.
 
 Lo que costó descubrir:
 

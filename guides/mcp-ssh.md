@@ -126,7 +126,7 @@ redirige a `download_file` en vez de texto corrupto.
 
 *Se debe proveer `--key-file` o `--password`.
 
-Las dos contraseñas también se aceptan por entorno: `MCP_PASSWORD` y `MCP_SUDO_PASSWORD`. Así las pasa `scripts/mcp-launch.py` desde el llavero, y no quedan visibles en `ps aux`. Si llegan las dos formas, gana el flag. El server borra esas variables de su entorno apenas las lee. Ver [secrets.md](secrets.md).
+Las dos contraseñas también se aceptan por entorno: `MCP_PASSWORD` y `MCP_SUDO_PASSWORD`. Así las pasa `tools/mcp-launch.py` desde el llavero, y no quedan visibles en `ps aux`. Si llegan las dos formas, gana el flag. El server borra esas variables de su entorno apenas las lee. Ver [secrets.md](secrets.md).
 
 ### Sudo
 
@@ -183,7 +183,7 @@ ssh -i ~/.ssh/id_ed25519 usuario@ip-servidor
 
 ## Registrar en un proyecto
 
-### 1. Agregar entrada en `scripts/secrets.json`
+### 1. Agregar entrada en `config/mcps.json`
 
 ```json
 {
@@ -210,7 +210,7 @@ Campos opcionales de sesiones (defaults sensatos, no hace falta agregarlos):
 ### 2. Registrar con el script automático
 
 ```bash
-python3 "~/Mrgenkko Skills/scripts/add-mcp-to-project.py" /ruta/al/proyecto
+python3 "~/Mrgenkko Skills/tools/add-mcp-to-project.py" /ruta/al/proyecto
 ```
 
 ### 3. Registro manual en `~/.claude.json`
@@ -260,7 +260,7 @@ Solo como referencia y sin sudo. Con `--sudo-password=` en `args`, la contraseñ
 
 ## Agregar más tools al servidor
 
-Editar `deployed/ssh/server.py` (y sincronizar con `~/.claude/mcp-servers/ssh/server.py`).
+Editar `servers/ssh/server.py` (y sincronizar con `~/.claude/mcp-servers/ssh/server.py`).
 
 ### Ejemplo: tool para ver uso de disco
 

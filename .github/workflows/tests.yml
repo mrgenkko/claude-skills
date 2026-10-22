@@ -25,9 +25,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # Sin dependencias: los tests son stdlib puro y no leen secrets.json.
+      # Sin dependencias: los tests son stdlib puro y no leen mcps.json.
       - name: Tests
-        run: python -m unittest discover -s scripts -p "test_*.py" -v
+        run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Compilar todos los scripts
-        run: python -m compileall -q scripts deployed examples
+        run: python -m compileall -q tools servers .claude/skills
