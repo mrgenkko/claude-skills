@@ -1,6 +1,6 @@
 ---
 name: codex-chat
-description: Conversa con los modelos de ChatGPT (GPT-6 Luna, GPT-5.6 Terra, Astra según el plan) y delega en el agente de Codex a través del MCP `codex`, con la sesión de ChatGPT del usuario. Conversaciones con memoria (thread_id), salida JSON con schema, búsqueda web, imágenes adjuntas, code review y un agente que lee —y con permiso edita— un repo. Úsala cuando el usuario pida "preguntale a GPT/ChatGPT/Codex", una segunda opinión de otro modelo, comparar respuestas entre modelos, un review de Codex, o delegar en Codex una investigación acotada. Uso: /codex-chat <pedido> [--model slug] [--effort nivel] [--cwd ruta]
+description: Conversa con los modelos de ChatGPT (toda la familia GPT-6: 6.1 Sol, Astra, Sol, Luna; y las 5.6) y delega en el agente de Codex a través del MCP `codex`, con la sesión de ChatGPT del usuario. Conversaciones con memoria (thread_id), salida JSON con schema, búsqueda web, imágenes adjuntas, code review y un agente que lee —y con permiso edita— un repo. Úsala cuando el usuario pida "preguntale a GPT/ChatGPT/Codex", una segunda opinión de otro modelo, probar o comparar modelos de OpenAI (es el camino por defecto, no la API key), un review de Codex, o delegar en Codex una investigación acotada. Uso: /codex-chat <pedido> [--model slug] [--effort nivel] [--cwd ruta]
 argument-hint: <pedido> [--model slug] [--effort nivel] [--cwd ruta]
 allowed-tools: mcp__codex__ask, mcp__codex__reply, mcp__codex__fork, mcp__codex__review, mcp__codex__models, mcp__codex__threads, mcp__codex__forget, mcp__codex__status, Read, Bash
 ---
@@ -20,7 +20,8 @@ Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este pro
 - **Review de código:** `review` sobre los cambios sin commitear, contra una rama o de un commit.
 - **Investigación en un repo, delegada:** `ask` con `cwd` y Codex lee y corre comandos ahí, en solo lectura.
 - **Búsqueda web con otro buscador:** `search: true`.
-- **Consultar el vault desde otro modelo:** Codex usa el conector focusyn de la cuenta («buscá con find_notes…»). Para que llame las tools con criterio conviene `gpt-5.6-terra`.
+- **Consultar el vault desde otro modelo:** Codex usa el conector focusyn de la cuenta («buscá con find_notes…»). Para que llame las tools con criterio, un modelo de trabajo (`gpt-6.1-sol`), no Luna.
+- **Probar un modelo de OpenAI:** el plan es pago; antes de gastar una API key, se prueba acá (ver «Probar modelos»).
 
 ## Cuándo no
 
@@ -30,7 +31,7 @@ Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este pro
 
 ## Flujo
 
-1. **Elegí el modelo.** `models` lista los habilitados *ahora* en el plan (cambia al renovar o cancelar). Default: `gpt-6-luna` en `low`.
+1. **Elegí el modelo.** `models` lista los habilitados *ahora* en el plan (cambia al renovar o cancelar). El default de la instancia es `gpt-6-luna`/`low`: pasá `model` según la tabla de abajo.
 2. **Escribí el prompt completo.** Codex **no ve** esta conversación ni el proyecto. Pasale el texto, el fragmento de código o el error; en modo agente, las rutas. Decí qué formato querés de vuelta.
 3. **Preguntá** con `ask`. Para preguntas independientes, lanzá varios `ask` en el **mismo mensaje**: el server los corre en paralelo.
 4. **Seguí la charla** con `reply` y el `thread_id` del pie de la respuesta. Hereda modelo, esfuerzo, sandbox y cwd.
@@ -51,13 +52,31 @@ Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este pro
 - para escribir en el vault desde Claude seguí usando tu propio MCP `focusyn`, no se lo delegues a Codex;
 - **`apps: false`** deja a Codex como base, sin ningún conector (ni focusyn ni otros). Usalo cuando el pedido no necesite el vault, o cuando el usuario no quiera que Codex lo toque. El thread lo hereda; con `apps: true` en un `reply` se vuelven a cargar.
 
-## Modelos y esfuerzo (observado en octubre de 2026, plan free)
+## Modelos y esfuerzo (plan pago desde el 2026-10-25)
 
-- **`gpt-6-luna` / `low`**: rápido (3–6 s) y bueno para chat. **En modo agente falla seguido:** en ~1 de cada 3 turnos contesta «no puedo leer» sin intentarlo, y llegó a decir «corregí» sin tocar el archivo.
-- **`gpt-5.6-terra`**: para modo agente, y sobre todo para que **edite**. Fue el único que editó en todas las pruebas.
-- **`effort`**: subilo (`medium`, `high`…) para razonamiento difícil; los niveles válidos dependen del modelo y salen en `models`.
-- `gpt-6-astra` aparece cuando el plan es pago. Con el plan free da `not supported`.
-- Podés cambiar `model` en un `reply`: otro modelo sigue la misma charla. Sirve para pedirle a Terra que critique lo que respondió Luna.
+`models` es la fuente de verdad. Lo que lista hoy, y para qué:
+
+| Modelo | Contexto | Para |
+|---|---:|---|
+| `gpt-6.1-sol` | 500k | **el de trabajo**: agente, tools, código, reviews. Primera opción por defecto |
+| `gpt-6-astra` | 272k | lo más difícil: diseño, diagnóstico profundo, la segunda opinión que importa |
+| `gpt-6-sol` | 272k | la generación anterior de Sol: comparar contra 6.1 |
+| `gpt-6-luna` | 272k | chat rápido y barato (3–6 s). **No para agente**: en el plan free contestaba «no puedo leer» sin intentarlo en ~1 de cada 3 turnos |
+| `gpt-5.6-sol` · `gpt-5.6-terra` · `gpt-5.6-luna` | 272k | generación vieja; Terra fue la única que editó en todas las pruebas del plan free |
+
+- Sol 6.1 y Astra todavía **no tienen comportamiento observado acá**: anotá lo que veas (si edita, si alucina acciones, tiempos) y actualizá esta tabla.
+- **`effort`**: subilo para razonamiento difícil; Sol y Astra llegan hasta `ultra`, Luna hasta `max`.
+- Podés cambiar `model` en un `reply`: otro modelo sigue la misma charla. Sirve para que Astra critique lo que respondió Sol.
+
+## Probar modelos
+
+Para evaluar un modelo de OpenAI (calidad de una respuesta, extracción, un prompt) el camino es este MCP, con la sesión paga, no `OPENAI_API_KEY`:
+
+- la misma tarea a varios modelos, en **un solo mensaje** con varios `ask` (corren en paralelo), con `apps: false` y `schema` para que la salida sea comparable;
+- fijá `effort` explícito en cada brazo: el default cambia por modelo;
+- el pie trae tiempo y tokens por brazo; la cuota es la del plan, así que una tanda grande se parte.
+
+Lo que no cubre: medir latencia de API, volumen sostenido o un pipeline en producción. Para eso sigue haciendo falta la API key, con aval de gasto.
 
 ## Leer la respuesta
 
@@ -78,7 +97,7 @@ Con `schema` (un JSON Schema con `additionalProperties: false` y todos los campo
 | `not supported when using Codex with a ChatGPT account` | el modelo no está en el plan: `models` y elegí otro |
 | `usage limit` | se agotó la cuota: avisá al usuario, no reintentes en bucle |
 | la sesión venció | el usuario corre `codex login` (es interactivo: no lo hagas vos) |
-| «no puedo leer» en modo agente | reintentá con `gpt-5.6-terra` o con más esfuerzo |
+| «no puedo leer» en modo agente | reintentá con `gpt-6.1-sol` o con más esfuerzo |
 | `Bloqueado: workspace-write` | el usuario decide si habilita `allow_write` en `mcps.json` |
 | `no conozco el thread` | `threads` lista los abiertos desde el MCP |
 | `[timeout]` | `timeout` más alto (máx. 3600 s) o partí la tarea |
