@@ -7,12 +7,21 @@ set -euo pipefail
 #   3. las librerías del SO que los motores necesitan (webkit es el más exigente; requiere sudo),
 #   4. copia el server.py a ~/.claude/mcp-servers/webprobe/.
 SKILLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VENV_PIP="${SKILLS_DIR}/.venv/bin/pip"
+VENV_PY="${SKILLS_DIR}/.venv/bin/python"
 VENV_PW="${SKILLS_DIR}/.venv/bin/playwright"
 DEST="${HOME}/.claude/mcp-servers/webprobe"
+PW_VERSION="1.65.2"
 
-"${VENV_PIP}" install "playwright==1.49.0"
-"${VENV_PW}" install chromium firefox webkit
+# El venv se crea con `uv venv`, que no trae pip: se instala con uv si está.
+if command -v uv >/dev/null 2>&1; then
+  uv pip install --python "${VENV_PY}" "playwright==${PW_VERSION}"
+else
+  "${VENV_PY}" -m pip install "playwright==${PW_VERSION}"
+fi
+# Sin GC: los MCP que siguen vivos con la versión anterior conservan sus motores hasta reconectar.
+PLAYWRIGHT_SKIP_BROWSER_GC=1 "${VENV_PW}" install chromium firefox webkit
+# El motor `chrome` es el Google Chrome del sistema (/usr/bin/google-chrome), no lo baja Playwright.
+command -v google-chrome >/dev/null 2>&1 || echo "⚠ sin google-chrome: browser='chrome' no va a arrancar"
 
 # Librerías del SO. Chromium/Firefox suelen traerlas; WebKit casi siempre necesita estas
 # (libwoff1, libgstreamer*, libavif, libenchant, libsecret, libmanette). Requiere sudo: si no
@@ -22,6 +31,11 @@ if sudo -n true 2>/dev/null; then
 else
   echo "⚠ deps del SO NO instaladas (sudo pidió contraseña). Corré a mano para habilitar WebKit:"
   echo "    sudo \"${VENV_PW}\" install-deps webkit"
+fi
+
+# Ubuntu 26.04: `playwright install webkit` deja el bundle sin las libs de Noble que le faltan.
+if grep -q 'VERSION_ID="26.04"' /etc/os-release 2>/dev/null; then
+  bash "${SKILLS_DIR}/servers/webprobe/fix-webkit-libs-ubuntu26.sh"
 fi
 
 mkdir -p "${DEST}"

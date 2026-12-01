@@ -64,7 +64,7 @@ Completar con los MCPs propios. Ejemplo de estructura:
 | `focusyn`               | HTTP remoto   | Vault vía gateway (reads + writes auditados) |
 | `lottiefiles-creator`   | npm oficial   | Creator + `~/.claude/mcp-servers/lottie/` |
 | `gh-*`                  | Python custom | GitHub CLI multi-account (token por org): despliegues/Actions/PRs (lectura) + merge/release (escritura gated) |
-| `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check |
+| `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check + cámara y micrófono por pestaña (falsos, reales, negados) en chromium/firefox/webkit/chrome |
 | `codex`                 | Python custom | Modelos de ChatGPT vía Codex CLI (sesión de `codex login`): threads con memoria, review, agente read-only (escritura gated); los conectores de la cuenta de ChatGPT quedan disponibles y el sandbox no los limita |
 
 El servidor gcloud está en: `~/.claude/mcp-servers/gcloud/server.py`  
@@ -72,7 +72,7 @@ El servidor postgres está en: `~/.claude/mcp-servers/postgres/server.py`
 El servidor SSH está en: `~/.claude/mcp-servers/ssh/server.py`  
 El servidor gh está en: `~/.claude/mcp-servers/gh/server.py` (instalar con `servers/gh/install.sh`). Multi-account por **token por instancia** (`GH_TOKEN`): `gh` es stateless, sin deriva de cuenta. Una instancia por org; cada llamada recibe `repo` (`owner/repo`). Mutaciones (`pr merge`, `release create`, `workflow run`...) bloqueadas salvo `allow_write: true`. Ver `guides/mcp-gh.md`.  
 Lottie: `~/.claude/mcp-servers/lottie/node_modules/@lottiefiles/creator-mcp/dist/index.mjs` (instalar con `servers/lottie/install.sh`).  
-El servidor webprobe está en: `~/.claude/mcp-servers/webprobe/server.py` (instalar con `servers/webprobe/install.sh`; agrega `playwright` al venv + `playwright install chromium`). Una sola instancia genérica; el agente pasa la URL en `goto`. Ver `guides/mcp-webprobe.md`.  
+El servidor webprobe está en: `~/.claude/mcp-servers/webprobe/server.py` (instalar con `servers/webprobe/install.sh`; agrega `playwright` 1.65.2 al venv + `playwright install chromium firefox webkit`; el motor `chrome` es el Google Chrome del sistema). Una sola instancia genérica; el agente pasa la URL en `goto`. Ver `guides/mcp-webprobe.md`.  
 El servidor codex está en: `~/.claude/mcp-servers/codex/server.py` (instalar con `servers/codex/install.sh`). Sin credenciales: usa la sesión de ChatGPT de `~/.codex/auth.json`. `models` lee el catálogo del plan en vivo; `workspace-write` solo con `allow_write: true`. Ver `guides/mcp-codex.md`.  
 Ambas instancias gcloud usan el mismo binario con distintos `--project` y `--account`.  
 Ambas instancias postgres usan el mismo binario con distintos `--db`.  

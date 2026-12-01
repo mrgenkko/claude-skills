@@ -11,11 +11,14 @@ seguridad automática (Capa 3: _reaper_loop cierra tabs/browser idle y purga art
 import argparse
 import asyncio
 import base64
+import glob
 import hashlib
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import time
 
 from mcp.server import Server
@@ -30,7 +33,7 @@ except Exception:  # pragma: no cover
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--name", default=None)
-parser.add_argument("--browser", default="chromium", choices=["chromium", "firefox", "webkit"])
+parser.add_argument("--browser", default="chromium", choices=["chromium", "firefox", "webkit", "chrome"])
 parser.add_argument("--headless", dest="headless", action="store_true", default=True)
 parser.add_argument("--headed", dest="headless", action="store_false")
 parser.add_argument("--allow-headed", dest="allow_headed", action="store_true", default=True)
@@ -69,14 +72,19 @@ SERVER_LABEL = args.name or "webprobe"
 # Bump en cada cambio de comportamiento. El agente lo ve en status() para saber si el
 # proceso MCP está stale (un MCP es de vida larga; editar server.py NO recarga el proceso
 # vivo — hay que reiniciar Claude Code / recargar la ventana de VSCode).
-WEBPROBE_VERSION = "0.5.7"
+WEBPROBE_VERSION = "0.5.8"
 app = Server(f"webprobe-{SERVER_LABEL}")
 
 
 # ──────────────────────────────────────────────────────────────────────────
 # Estado singleton + helpers de ciclo de vida
 # ──────────────────────────────────────────────────────────────────────────
-_VALID_ENGINES = ("chromium", "firefox", "webkit")
+_VALID_ENGINES = ("chromium", "firefox", "webkit", "chrome")
+# `chrome` = el Google Chrome del sistema (channel="chrome"). Habla CDP como chromium, así que todo lo
+# que es "chromium-only" (throttling, trazas, gpu_info, frame_stats) vale para los dos. La diferencia
+# que importa: en headless, Playwright abre chromium como *headless shell*, que no captura cámara ni
+# micrófono del equipo; chrome headless sí.
+_CHROMIUM_FAMILY = ("chromium", "chrome")
 _DEVICE_DESKTOP = "desktop"   # device_key del context sin emulación (viewport-w/h + dpr del CLI)
 
 # ── Clases de dispositivo: emulan la CAPACIDAD, no la forma ────────────────
@@ -211,7 +219,7 @@ async def _cdp_of(page):
     cdp = info.get("cdp")
     if cdp is not None:
         return cdp
-    if info.get("engine") != "chromium":
+    if info.get("engine") not in _CHROMIUM_FAMILY:
         return None
     try:
         cdp = await page.context.new_cdp_session(page)
@@ -233,7 +241,7 @@ async def _apply_class_to_page(page, klass: str) -> list:
         if klass != _DEFAULT_CLASS:
             notes.append(
                 f"device_class='{klass}' NO se aplicó: el throttling de CPU/red va por CDP y "
-                f"'{eng}' no lo expone (chromium-only). El viewport/UA del device sí emulan, "
+                f"'{eng}' no lo expone (solo chromium/chrome). El viewport/UA del device sí emulan, "
                 f"pero la CAPACIDAD es la de tu desktop — los FPS de esta tab no representan un celu.")
         return notes
 
@@ -473,7 +481,7 @@ async def _resolve_device_locked(spec, engine: str):
         desc = {k: v for k, v in catalog[hit].items() if k != "default_browser_type"}
         label = hit
         want = catalog[hit].get("default_browser_type")
-        if want and want != engine:
+        if want and want != ("chromium" if engine in _CHROMIUM_FAMILY else engine):
             notes.append(f"'{hit}' emula {want}; lo estás corriendo sobre {engine} "
                          f"(el UA dice {want} pero el motor es {engine}) — para fidelidad real usá browser='{want}'")
 
@@ -544,6 +552,25 @@ async def _capture_storage_engine_locked(engine: str):
             best, best_score = st, score
     if best is not None and (best_score > 0 or e["storage_state"] is None):
         e["storage_state"] = best
+
+
+async def _session_storage_report_locked(engine: str = None) -> list:
+    """Qué sessionStorage se pierde al cerrar un motor. storage_state guarda cookies y localStorage,
+    no sessionStorage: una sesión que vive ahí (muchos SPA guardan el token así) no vuelve tras un
+    relanzamiento. Llamar bajo _lock, ANTES del teardown."""
+    lost = []
+    for tid, info in list(_state.tabs.items()):
+        if engine and info["engine"] != engine:
+            continue
+        try:
+            n = await asyncio.wait_for(info["page"].evaluate(
+                "() => { try { return sessionStorage.length } catch (e) { return 0 } }"), 2)
+        except Exception:
+            continue
+        if n:
+            lost.append(f"⚠ {tid} perdió su sessionStorage ({n} claves de {info['page'].url}): "
+                        f"si la sesión vivía ahí, hay que volver a entrar")
+    return lost
 
 
 async def _teardown_context_locked(engine: str, device: str):
@@ -641,9 +668,17 @@ async def _launch_browser_locked(engine: str):
     """Lanza el proceso del browser de un engine (sin contexts). Llamar bajo _lock."""
     await _ensure_driver_locked()
     entry = _engine_entry(engine)
-    launcher = getattr(_state.pw, engine)
+    launcher = getattr(_state.pw, "chromium" if engine == "chrome" else engine)
     launch_kwargs = {"headless": _state.headless_current}
-    if engine == "chromium":
+    if engine == "chrome":
+        launch_kwargs["channel"] = "chrome"
+    if engine == "firefox":
+        # Firefox no trae OpenH264: lo baja él mismo de Cisco si se le deja actualizar los GMP, que
+        # Playwright apaga. Lo dispara una tarea "de mejor esfuerzo" cuando el escritorio lleva 20 s
+        # sin teclado ni ratón: con el dueño usando el equipo puede no llegar nunca. Sin el plugin la
+        # oferta WebRTC anuncia H.264 pero no codifica un solo cuadro.
+        launch_kwargs["firefox_user_prefs"] = {"media.gmp-manager.updateEnabled": True}
+    if engine in _CHROMIUM_FAMILY:
         # flags anti-throttling: el render no se ralentiza en background → medición fiel.
         # (Es lo contrario a device_class: acá quitamos ruido del entorno, no simulamos un celu.)
         launch_kwargs["args"] = [
@@ -727,8 +762,346 @@ async def _ensure_context_locked(engine: str, device: str = _DEVICE_DESKTOP, ctx
     return engine
 
 
+# ──────────────────────────────────────────────────────────────────────────
+# Medios de una pestaña: cámara y micrófono falsos, reales, ausentes o negados
+# ──────────────────────────────────────────────────────────────────────────
+# Lo falso va por init script de la PAGE, no por flags del browser: los flags
+# (--use-fake-device-for-media-stream) son de todo el proceso y no dejarían convivir una tab con la
+# cámara real y otra con la falsa. El script corre antes que la página en cada documento, así que
+# sobrevive a las recargas, y le pregunta la config a Python por un binding en cada llamada: cambiarla
+# con set_media no exige recargar. Lo real va en un context propio con el permiso concedido, para que
+# ninguna otra pestaña llegue a la cámara del dueño sin haberla pedido.
+_MEDIA_MODES = ("none", "fake", "real", "denied")
+_MEDIA_KINDS = {"camera": "video", "microphone": "audio"}
+_MEDIA_PERMS = {"camera": "camera", "microphone": "microphone"}
+_MEDIA_BINDING = "__webprobe_media"
+_MEDIA_FILE_MAX = 64 * 1024 * 1024
+_media_file_cache = {}   # ruta -> (mtime, mime, base64)
+
+_JS_MEDIA_SHIM = r"""
+(() => {
+  const g = globalThis;
+  if (g.__webprobeMedia) return;
+  const nav = g.navigator;
+  const st = g.__webprobeMedia = {gum_calls: 0, last_constraints: null, frames: 0, errors: [],
+                                  live: [], polyfilled: false};
+  const call = (...a) => g.__webprobe_media(...a);
+  const cfg = async () => (st.cfg = await call('config'));
+  let md = nav.mediaDevices;
+  if (!md) {
+    // un browser real esconde mediaDevices fuera de un contexto seguro: ahí no se inventa.
+    if (!g.isSecureContext) return;
+    md = new EventTarget();
+    Object.defineProperty(nav, 'mediaDevices', {value: md, configurable: true});
+    st.polyfilled = true;
+  }
+  const nativeGum = md.getUserMedia ? md.getUserMedia.bind(md) : null;
+  const nativeEnum = md.enumerateDevices ? md.enumerateDevices.bind(md) : async () => [];
+  const FAKE = {
+    videoinput: {deviceId: 'webprobe-fake-camera', groupId: 'webprobe-fake', label: 'webprobe: cámara falsa'},
+    audioinput: {deviceId: 'webprobe-fake-microphone', groupId: 'webprobe-fake', label: 'webprobe: micrófono falso'},
+  };
+  const fail = (name, msg) => { st.errors.push(name + ': ' + msg); return new g.DOMException(msg, name); };
+  const num = (c, k, d) => {
+    const v = c && typeof c === 'object' ? c[k] : undefined;
+    if (typeof v === 'number') return v;
+    if (v && typeof v === 'object') return v.exact ?? v.ideal ?? v.max ?? v.min ?? d;
+    return d;
+  };
+  const info = (kind, dev) => {
+    const proto = (kind === 'audiooutput' ? g.MediaDeviceInfo : (g.InputDeviceInfo || g.MediaDeviceInfo)) || Object;
+    const o = Object.create(proto.prototype);
+    const d = {deviceId: dev.deviceId, groupId: dev.groupId, kind, label: dev.label};
+    for (const k in d) Object.defineProperty(o, k, {value: d[k], enumerable: true});
+    o.toJSON = () => d;
+    o.getCapabilities = () => ({deviceId: dev.deviceId, groupId: dev.groupId});
+    return o;
+  };
+  const b64ToBuf = (b64) => { const s = g.atob(b64); const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+
+  const track = (tr, kind, cleanup) => {
+    const dev = FAKE[kind];
+    Object.defineProperty(tr, 'label', {value: dev.label, configurable: true});
+    const gs = tr.getSettings.bind(tr);
+    tr.getSettings = () => ({...gs(), deviceId: dev.deviceId, groupId: dev.groupId});
+    const stop = tr.stop.bind(tr);
+    tr.stop = () => { stop(); const i = st.live.indexOf(tr); if (i >= 0) st.live.splice(i, 1); cleanup && cleanup(); };
+    tr.__webprobeKind = kind;
+    st.live.push(tr);
+    return tr;
+  };
+
+  let canvas = null, c2d = null, timer = null, vid = null, vidUrl = null, vidKey = null;
+  const draw = () => {
+    const W = canvas.width, H = canvas.height, t = Date.now();
+    st.frames++;
+    if (vid && vid.readyState >= 2) { c2d.drawImage(vid, 0, 0, W, H); return; }
+    const hue = (t / 20) % 360;
+    const fill = c2d.createLinearGradient(0, 0, W, H);
+    fill.addColorStop(0, `hsl(${hue}, 70%, 45%)`);
+    fill.addColorStop(1, `hsl(${(hue + 120) % 360}, 70%, 25%)`);
+    c2d.fillStyle = fill; c2d.fillRect(0, 0, W, H);
+    c2d.fillStyle = 'rgba(255,255,255,0.85)';
+    c2d.fillRect(((t / 4) % (W + 200)) - 100, H - H / 6, W / 12, H / 12);
+    c2d.textAlign = 'center';
+    c2d.font = `bold ${Math.round(H / 6)}px monospace`;
+    c2d.fillText(new Date(t).toISOString().slice(11, 23), W / 2, H / 2);
+    c2d.font = `${Math.round(H / 15)}px sans-serif`;
+    c2d.fillText(`webprobe · cuadro ${st.frames}`, W / 2, H / 2 + H / 8);
+  };
+  const ensureCanvas = async (w, h, fps, c) => {
+    if (!canvas) { canvas = g.document.createElement('canvas'); c2d = canvas.getContext('2d'); }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    if (vid && c.video_file !== vidKey) {
+      vid.pause(); g.URL.revokeObjectURL(vidUrl); vid = null; vidUrl = null; vidKey = null;
+    }
+    if (c.video_file && !vid) {
+      const f = await call('file', 'camera');
+      vidKey = c.video_file;
+      vidUrl = g.URL.createObjectURL(new g.Blob([b64ToBuf(f.data)], {type: f.mime}));
+      vid = g.document.createElement('video');
+      vid.muted = true; vid.loop = true; vid.playsInline = true; vid.src = vidUrl;
+      try { await vid.play(); } catch (e) { st.errors.push('video_file: ' + e); }
+    }
+    draw();
+    // un intervalo y no requestAnimationFrame: sigue dibujando con la pestaña de fondo.
+    if (!timer) timer = g.setInterval(draw, Math.max(10, 1000 / fps));
+  };
+  const idleVideo = () => {
+    if (st.live.some(t => t.__webprobeKind === 'videoinput')) return;
+    if (timer) { g.clearInterval(timer); timer = null; }
+  };
+  const fakeVideo = async (cons, c) => {
+    const w = num(cons, 'width', 1280), h = num(cons, 'height', 720), fps = num(cons, 'frameRate', 30);
+    await ensureCanvas(w, h, fps, c);
+    return track(canvas.captureStream(fps).getVideoTracks()[0], 'videoinput', idleVideo);
+  };
+
+  let actx = null, abuf = null, abufKey = null;
+  const fakeAudio = async (c) => {
+    if (!actx) actx = new (g.AudioContext || g.webkitAudioContext)();
+    if (actx.state !== 'running') { try { await actx.resume(); } catch (e) {} }
+    const dst = actx.createMediaStreamDestination();
+    let src;
+    if (c.audio_file) {
+      if (!abuf || abufKey !== c.audio_file) {
+        const f = await call('file', 'microphone');
+        abuf = await actx.decodeAudioData(b64ToBuf(f.data));
+        abufKey = c.audio_file;
+      }
+      src = actx.createBufferSource(); src.buffer = abuf; src.loop = true; src.connect(dst);
+    } else {
+      src = actx.createOscillator(); src.frequency.value = 440;
+      const gain = actx.createGain(); gain.gain.value = 0.2; src.connect(gain); gain.connect(dst);
+    }
+    src.start();
+    return track(dst.stream.getAudioTracks()[0], 'audioinput', () => { try { src.stop(); } catch (e) {} });
+  };
+
+  md.getUserMedia = async (cons) => {
+    st.gum_calls++;
+    try { st.last_constraints = JSON.parse(JSON.stringify(cons ?? null)); } catch (e) {}
+    if (!cons || (!cons.video && !cons.audio)) {
+      if (nativeGum) return nativeGum(cons);
+      throw new TypeError("getUserMedia: hay que pedir 'audio' o 'video'");
+    }
+    const c = await cfg();
+    const want = [];
+    if (cons.video) want.push(['video', 'camera']);
+    if (cons.audio) want.push(['audio', 'microphone']);
+    // como el browser: un tipo pedido que falla tumba la llamada entera.
+    for (const [, key] of want) if (c[key] === 'denied') throw fail('NotAllowedError', 'Permission denied');
+    for (const [, key] of want) if (c[key] === 'none') throw fail('NotFoundError', 'Requested device not found');
+    const real = {};
+    for (const [k, key] of want) if (c[key] === 'real') real[k] = cons[k];
+    const tracks = [];
+    try {
+      if (Object.keys(real).length) {
+        if (!nativeGum) throw fail('NotSupportedError', 'este motor no tiene getUserMedia nativo');
+        try { tracks.push(...(await nativeGum(real)).getTracks()); }
+        catch (e) { st.errors.push('real: ' + e.name + ': ' + e.message); throw e; }
+      }
+      if (cons.video && c.camera === 'fake') tracks.push(await fakeVideo(cons.video, c));
+      if (cons.audio && c.microphone === 'fake') tracks.push(await fakeAudio(c));
+    } catch (e) { tracks.forEach(t => t.stop()); throw e; }
+    return new g.MediaStream(tracks);
+  };
+
+  md.enumerateDevices = async () => {
+    const c = await cfg();
+    let nat = [];
+    try { nat = await nativeEnum(); } catch (e) {}
+    const out = [];
+    for (const [kind, key] of [['videoinput', 'camera'], ['audioinput', 'microphone']]) {
+      const m = c[key];
+      if (m === 'real') out.push(...nat.filter(d => d.kind === kind));
+      else if (m === 'fake') out.push(info(kind, FAKE[kind]));
+      // sin permiso el browser lista el dispositivo, pero sin id ni nombre.
+      else if (m === 'denied') out.push(info(kind, {deviceId: '', groupId: '', label: ''}));
+    }
+    out.push(...nat.filter(d => d.kind === 'audiooutput'));
+    return out;
+  };
+
+  const perms = nav.permissions;
+  if (perms && perms.query) {
+    const query = perms.query.bind(perms);
+    perms.query = async (desc) => {
+      const name = desc && desc.name;
+      if (name !== 'camera' && name !== 'microphone') return query(desc);
+      const m = (await cfg())[name];
+      if (m === 'real') return query(desc);
+      const ps = new EventTarget();
+      const state = m === 'fake' ? 'granted' : m === 'denied' ? 'denied' : 'prompt';
+      Object.defineProperties(ps, {state: {value: state, enumerable: true}, name: {value: name, enumerable: true},
+                                   onchange: {value: null, writable: true}});
+      return ps;
+    };
+  }
+
+  // set_media: una pista falsa de un tipo que dejó de ser 'fake' termina, como al retirar el permiso.
+  st.apply = (c) => {
+    st.cfg = c;
+    let ended = 0;
+    for (const tr of [...st.live]) {
+      const key = tr.__webprobeKind === 'videoinput' ? 'camera' : 'microphone';
+      if (c[key] !== 'fake') { tr.stop(); tr.dispatchEvent(new Event('ended')); ended++; }
+    }
+    return ended;
+  };
+})();
+"""
+
+
+def _media_mime(path: str) -> str:
+    ext = os.path.splitext(path)[1].lower()
+    return {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
+            ".mov": "video/quicktime", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg",
+            ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".m4a": "audio/mp4",
+            ".aac": "audio/aac"}.get(ext, "application/octet-stream")
+
+
+def _norm_media(spec):
+    """spec → dict canónico {camera, microphone, video_file, audio_file}, o None sin medios.
+    Un string es atajo para los dos tipos ('fake' = cámara y micrófono falsos). Lo que no se nombra
+    queda en 'none': la página ve que no hay ese dispositivo (NotFoundError)."""
+    if spec is None:
+        return None
+    if isinstance(spec, str):
+        spec = {"camera": spec, "microphone": spec}
+    if not isinstance(spec, dict):
+        raise RuntimeError("media: pasá {camera, microphone, video_file?, audio_file?} o un modo "
+                           f"para los dos ({'|'.join(_MEDIA_MODES)}).")
+    out = {}
+    for key in _MEDIA_KINDS:
+        mode = str(spec.get(key) or "none").strip().lower()
+        if mode not in _MEDIA_MODES:
+            raise RuntimeError(f"media.{key}='{mode}' no existe. Opciones: {', '.join(_MEDIA_MODES)}.")
+        out[key] = mode
+    for fkey, key in (("video_file", "camera"), ("audio_file", "microphone")):
+        path = spec.get(fkey)
+        if not path:
+            out[fkey] = None
+            continue
+        path = os.path.abspath(os.path.expanduser(str(path)))
+        if not os.path.isfile(path):
+            raise RuntimeError(f"media.{fkey}: no existe {path}")
+        if os.path.getsize(path) > _MEDIA_FILE_MAX:
+            raise RuntimeError(f"media.{fkey}: {path} pesa más de {_MEDIA_FILE_MAX // 2**20} MB; "
+                               f"recortalo (viaja entero a la página).")
+        if out[key] != "fake":
+            raise RuntimeError(f"media.{fkey} solo sirve con {key}='fake' (está en '{out[key]}').")
+        out[fkey] = path
+    return out
+
+
+def _media_real_kinds(media) -> list:
+    return [k for k in _MEDIA_KINDS if media and media[k] == "real"]
+
+
+def _media_tag(media) -> str:
+    if not media:
+        return "nativo"
+    bits = [f"cam:{media['camera']}", f"mic:{media['microphone']}"]
+    if media.get("video_file"):
+        bits.append(f"video={os.path.basename(media['video_file'])}")
+    if media.get("audio_file"):
+        bits.append(f"audio={os.path.basename(media['audio_file'])}")
+    return ",".join(bits)
+
+
+def _media_check_real(engine: str, media) -> list:
+    """Corta antes de abrir la tab si lo real no puede andar, y avisa lo que no la impide."""
+    real = _media_real_kinds(media)
+    if not real:
+        return []
+    if engine not in _CHROMIUM_FAMILY:
+        raise RuntimeError(
+            f"media real ({', '.join(real)}) no se puede en '{engine}': Playwright no le concede el "
+            f"permiso por pestaña. Usá browser='chrome'. Lo falso sí anda en {engine}.")
+    if engine == "chromium" and _state.headless_current:
+        raise RuntimeError(
+            "media real no anda en chromium headless: Playwright lo abre como *headless shell*, que "
+            "no captura dispositivos (getUserMedia da NotSupportedError). Usá browser='chrome', que "
+            "en headless sí captura, o pasá a headed con set_mode(headed=true).")
+    notes = []
+    if "camera" in real:
+        cams = sorted(glob.glob("/dev/video*"))
+        if not cams:
+            notes.append("media real: el equipo no tiene /dev/video* — la página va a recibir NotFoundError.")
+        elif not any(os.access(c, os.R_OK | os.W_OK) for c in cams):
+            notes.append(f"media real: {', '.join(cams)} existen pero este usuario no puede abrirlos "
+                         f"(grupo 'video' o ACL) — la página va a recibir NotReadableError.")
+    return notes
+
+
+def _media_file_payload(path: str) -> dict:
+    mtime = os.path.getmtime(path)
+    hit = _media_file_cache.get(path)
+    if hit is None or hit[0] != mtime:
+        with open(path, "rb") as fh:
+            hit = (mtime, _media_mime(path), base64.b64encode(fh.read()).decode())
+        _media_file_cache[path] = hit
+    return {"mime": hit[1], "data": hit[2]}
+
+
+def _media_public(media) -> dict:
+    """Lo que ve la página: los modos y una llave por archivo (nombre@mtime) para notar si cambió."""
+    def key(path):
+        return f"{os.path.basename(path)}@{os.path.getmtime(path):.0f}" if path else None
+    return {"camera": media["camera"], "microphone": media["microphone"],
+            "video_file": key(media.get("video_file")), "audio_file": key(media.get("audio_file"))}
+
+
+async def _install_media(page, tab_id: str):
+    """Binding + init script de medios en una page. El binding busca la tab en cada llamada, así que
+    un set_media posterior se ve sin reinstalar nada."""
+    def _media_of(source_page):
+        for info in _state.tabs.values():
+            if info.get("page") is source_page:
+                return info.get("media")
+        return None
+
+    async def _binding(source, op, arg=None):
+        media = _media_of(source.get("page") if isinstance(source, dict) else getattr(source, "page", None))
+        if media is None:
+            media = (_state.tabs.get(tab_id) or {}).get("media") or _norm_media("none")
+        if op == "config":
+            return _media_public(media)
+        if op == "file":
+            path = media.get("video_file" if arg == "camera" else "audio_file")
+            if not path:
+                raise RuntimeError(f"la tab no tiene archivo para {arg}")
+            return _media_file_payload(path)
+        raise RuntimeError(f"op desconocida: {op}")
+
+    await page.expose_binding(_MEDIA_BINDING, _binding)
+    await page.add_init_script(_JS_MEDIA_SHIM)
+
+
 async def _new_tab_locked(engine: str = None, device: str = _DEVICE_DESKTOP, label: str = None,
-                          klass: str = None) -> str:
+                          klass: str = None, media: dict = None) -> str:
     engine = _norm_engine(engine)
     page = await _state.engines[engine]["contexts"][device].new_page()
     # el context ya nace con reduced_motion del estado runtime; pero si se cambió en
@@ -741,8 +1114,11 @@ async def _new_tab_locked(engine: str = None, device: str = _DEVICE_DESKTOP, lab
     tid = _new_tab_id()
     _state.tabs[tid] = {"page": page, "label": label or "", "last_used": time.monotonic(),
                         "engine": engine, "device": device,
-                        "klass": _norm_class(klass or _state.default_class), "cdp": None}
+                        "klass": _norm_class(klass or _state.default_class), "cdp": None,
+                        "media": media}
     _state.active = tid
+    if media:
+        await _install_media(page, tid)
     return tid
 
 
@@ -823,9 +1199,10 @@ async def _ensure_page(tab: str = None, browser: str = None, device=None, notes_
             engine = info.get("engine", _state.default_engine)
             dev = info.get("device", _DEVICE_DESKTOP)
             klass = info.get("klass")
+            media = info.get("media")
             await _safe_close_page(tab_id)
             engine = await _ensure_context_locked(engine, dev)
-            tab_id = await _new_tab_locked(engine, dev, klass=klass)
+            tab_id = await _new_tab_locked(engine, dev, klass=klass, media=media)
             page = _state.tabs[tab_id]["page"]
             _state.active = tab_id
             _state.last_activity = time.monotonic()
@@ -1488,6 +1865,8 @@ async def _status_line() -> str:
         parts.append(f"active_browser={info['engine']}")
         parts.append(f"device={info['device']}")
         parts.append(f"device_class={_tab_class(_state.active)}")
+        if info.get("media"):
+            parts.append(f"media={_media_tag(info['media'])}")
         try:
             parts.append(f"url={info['page'].url}")
         except Exception:
@@ -1544,7 +1923,7 @@ async def _close_cache_bypass(client):
 def _cache_note(requested_bypass: bool, client) -> str:
     if not requested_bypass:
         return ""
-    return " [cache bypass]" if client else " [bypass_cache ignorado: requiere chromium]"
+    return " [cache bypass]" if client else " [bypass_cache ignorado: requiere chromium o chrome]"
 
 
 async def _tool_goto(arguments: dict) -> str:
@@ -1643,7 +2022,7 @@ async def _tool_set_mode(arguments: dict) -> str:
             return ("set_mode(headed) deshabilitado en esta instancia (allow_headed=false). "
                     "Re-registrá sin --forbid-headed (allow_headed:true en mcps.json) para permitirlo.")
         new_headless = not headed
-        to_relaunch, klass_by = [], {}
+        to_relaunch, klass_by, lost = [], {}, []
         async with _lock:
             if _state.headless_current == new_headless and _any_alive() and not force_relaunch:
                 msgs.append(f"modo: ya está {'headed' if headed else 'headless'} (sin cambios)")
@@ -1662,7 +2041,8 @@ async def _tool_set_mode(arguments: dict) -> str:
                 klass_by = {}
                 for i in _state.tabs.values():
                     klass_by.setdefault((i["engine"], i["device"]), []).append(
-                        i.get("klass") or _DEFAULT_CLASS)
+                        (i.get("klass") or _DEFAULT_CLASS, i.get("media")))
+                lost = await _session_storage_report_locked()
                 await _teardown_quiet_locked()
         if to_relaunch:
             # relanza ya, en el nuevo modo (conserva reduced_motion + device + class + sesión)
@@ -1676,13 +2056,14 @@ async def _tool_set_mode(arguments: dict) -> str:
                         for d in devs:
                             await _ensure_context_locked(eng, d)
                     for d in devs:
-                        for k in (klass_by.get((eng, d)) or [None]):
-                            await _new_tab_locked(eng, d, klass=k)
+                        for k, m in (klass_by.get((eng, d)) or [(None, None)]):
+                            await _new_tab_locked(eng, d, klass=k, media=m)
                 _state.last_activity = time.monotonic()
             sb = ("scrollbars ahora clásicos (~16px, agarrables)" if headed
                   else "scrollbars vuelven a overlay/thin (no representativos)")
             what = "+".join(f"{e}[{','.join(d) if d else _DEVICE_DESKTOP}]" for e, d in to_relaunch)
             msgs.append(f"modo: {'headed' if headed else 'headless'} ({what} relanzado(s); {sb})")
+            msgs += lost
 
     return " | ".join(msgs)
 
@@ -1690,8 +2071,16 @@ async def _tool_set_mode(arguments: dict) -> str:
 async def _tool_open_tab(arguments: dict) -> str:
     evicted = None
     engine = _norm_engine(arguments.get("browser"))
+    media = _norm_media(arguments.get("media"))
     async with _lock:
         dev, ctx_extra, notes = await _resolve_device_locked(arguments.get("device"), engine)
+        notes += _media_check_real(engine, media)
+        real = _media_real_kinds(media)
+        if real:
+            # context propio con el permiso concedido: así las demás pestañas del motor siguen sin
+            # poder abrir la cámara del dueño.
+            dev = f"{dev}+real:{','.join(real)}"
+            ctx_extra = {**ctx_extra, "permissions": [_MEDIA_PERMS[k] for k in real]}
         await _ensure_context_locked(engine, dev, ctx_extra)
         if len(_state.tabs) >= args.max_tabs:
             candidates = [(tid, info["last_used"]) for tid, info in _state.tabs.items() if tid != _state.active]
@@ -1699,7 +2088,7 @@ async def _tool_open_tab(arguments: dict) -> str:
                 evicted = min(candidates, key=lambda x: x[1])[0]
                 await _safe_close_page(evicted)
         tab_id = await _new_tab_locked(engine, dev, label=arguments.get("label"),
-                                       klass=arguments.get("device_class"))
+                                       klass=arguments.get("device_class"), media=media)
         _state.last_activity = time.monotonic()
     page = _state.tabs[tab_id]["page"]
     klass = _tab_class(tab_id)
@@ -1708,6 +2097,8 @@ async def _tool_open_tab(arguments: dict) -> str:
             notes.append(n)
         _state.tabs[tab_id]["class_applied"] = klass
     msg = f"tab abierta: {tab_id} [{engine} · {dev} · {klass}]"
+    if media:
+        msg += f" media={_media_tag(media)}"
     if arguments.get("label"):
         msg += f" ({arguments['label']})"
     if arguments.get("url"):
@@ -1771,6 +2162,8 @@ async def _tool_list_tabs(arguments: dict) -> str:
             "device": info["device"], "url": url,
             "active": tid == _state.active, "idle_s": round(now - info["last_used"], 1),
         })
+        if info.get("media"):
+            rows[-1]["media"] = _media_tag(info["media"])
     return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -1804,11 +2197,14 @@ async def _tool_close_browser(arguments: dict) -> str:
         if target:
             engine = _norm_engine(target)
             had = _engine_alive(engine)
+            lost = await _session_storage_report_locked(engine)
             await _teardown_engine_locked(engine)
-            return f"browser {engine} cerrado" if had else f"no había browser {engine} activo"
+            msg = f"browser {engine} cerrado" if had else f"no había browser {engine} activo"
+            return " | ".join([msg] + lost)
         had = _any_alive()
+        lost = await _session_storage_report_locked()
         await _teardown_quiet_locked()
-    return "browsers cerrados" if had else "no había browser activo"
+    return " | ".join(["browsers cerrados" if had else "no había browser activo"] + lost)
 
 
 async def _tool_inspect_buttons(arguments: dict) -> str:
@@ -2779,7 +3175,7 @@ async def _browser_cdp(engine: str):
     dominios del browser. None fuera de chromium."""
     entry = _state.engines.get(engine) or {}
     br = entry.get("browser")
-    if br is None or engine != "chromium":
+    if br is None or engine not in _CHROMIUM_FAMILY:
         return None
     try:
         return await br.new_browser_cdp_session()
@@ -2905,7 +3301,7 @@ async def _tool_set_device_class(arguments: dict) -> str:
     if rate is not None:
         cdp = await _cdp_of(page)
         if cdp is None:
-            notes.append("cpu_rate ignorado: requiere chromium")
+            notes.append("cpu_rate ignorado: requiere chromium o chrome")
         else:
             try:
                 await cdp.send("Emulation.setCPUThrottlingRate", {"rate": float(rate)})
@@ -2936,7 +3332,7 @@ async def _gesture_scroll(page, distance_px: int, duration_ms: int,
     cuando hay listeners touch/wheel no-passive. Devuelve (ok, nota)."""
     cdp = await _cdp_of(page)
     if cdp is None:
-        return False, "no disponible (requiere chromium) → fallback a window.scrollBy (main thread)"
+        return False, "no disponible (requiere chromium o chrome) → fallback a window.scrollBy (main thread)"
     try:
         vp = page.viewport_size or {"width": args.viewport_w, "height": args.viewport_h}
         speed = max(100, int(distance_px / max(0.1, duration_ms / 1000)))
@@ -2971,7 +3367,7 @@ async def _measure_frames(page, duration_ms: int, action: str, scroll_px: int):
     engine = _active_engine()
     cdp = await _browser_cdp(engine)
     if cdp is None:
-        return None, "requiere chromium (usa el tracing del browser)"
+        return None, "requiere chromium o chrome (usa el tracing del browser)"
 
     events = []
     done = asyncio.Event()
@@ -3390,10 +3786,13 @@ async def _tool_perf_matrix(arguments: dict) -> str:
     action = arguments.get("action", "touch_scroll")
     dur = int(arguments.get("duration_ms", 2500))
     scroll_px = int(arguments.get("scroll_px", 2000))
+    engine = arguments.get("browser") or "chromium"
+    if engine not in _CHROMIUM_FAMILY:
+        return f"perf_matrix: browser='{engine}' no sirve (el throttling va por CDP): chromium o chrome."
 
     rows = []
     for klass in classes:
-        page = await _ensure_page(browser="chromium", device=device, device_class=klass)
+        page = await _ensure_page(browser=engine, device=device, device_class=klass)
         if url:
             try:
                 await page.goto(_resolve_url(url), wait_until="load")
@@ -3465,7 +3864,212 @@ async def _tool_perf_matrix(arguments: dict) -> str:
     return "\n".join(out)
 
 
+# ──────────────────────────────────────────────────────────────────────────
+# Medios: cambiar los de una tab y ver los dispositivos (página + equipo)
+# ──────────────────────────────────────────────────────────────────────────
+async def _tool_set_media(arguments: dict) -> str:
+    media = _norm_media(arguments.get("media"))
+    if media is None:
+        return "set_media: pasá `media` ({camera, microphone, video_file?, audio_file?})."
+    page = await _ensure_page(arguments.get("tab"))
+    tid = _tab_of(page)
+    info = _state.tabs[tid]
+    old = info.get("media")
+    if _media_real_kinds(old) != _media_real_kinds(media):
+        return (f"set_media: lo real vive en un context propio con el permiso concedido, así que no se "
+                f"prende ni se apaga en una tab abierta ({_media_tag(old)} → {_media_tag(media)}). "
+                f"Abrí otra con open_tab(media=...).")
+    info["media"] = media
+    if old is None:
+        await _install_media(page, tid)
+        return (f"{tid}: media={_media_tag(media)} — rige desde la próxima carga (el documento vivo no "
+                f"tiene el shim): reload o goto.")
+    ended = await page.evaluate(
+        "(c) => { const m = globalThis.__webprobeMedia; return m && m.apply ? m.apply(c) : -1 }",
+        _media_public(media))
+    out = f"{tid}: media={_media_tag(media)}"
+    if ended and ended > 0:
+        out += f" — {ended} pista(s) falsa(s) terminada(s) con 'ended', como al retirar el permiso"
+    elif ended == -1:
+        out += " — la página actual no tiene el shim (¿about:blank o http no seguro?): rige al navegar"
+    return out
+
+
+_JS_MEDIA_REPORT = r"""
+async ({probe, ms, engine}) => {
+  const r = {url: location.href, secure: isSecureContext, media_devices: !!navigator.mediaDevices,
+             shim: !!globalThis.__webprobeMedia};
+  if (!navigator.mediaDevices) return r;
+  try {
+    r.devices = (await navigator.mediaDevices.enumerateDevices())
+      .map(d => ({kind: d.kind, label: d.label, id: (d.deviceId || '').slice(0, 12)}));
+  } catch (e) { r.devices_error = e.name + ': ' + e.message; }
+  r.permissions = {};
+  for (const n of ['camera', 'microphone']) {
+    try { r.permissions[n] = (await navigator.permissions.query({name: n})).state; }
+    catch (e) { r.permissions[n] = 'n/a'; }
+  }
+  const w = globalThis.__webprobeMedia;
+  if (w) r.shim_state = {gum_calls: w.gum_calls, frames: w.frames, polyfilled: w.polyfilled,
+                         live: w.live.map(t => t.label + ':' + t.readyState), errors: w.errors.slice(-5),
+                         last_constraints: w.last_constraints};
+  if (!probe.length) return r;
+  const sleep = (t) => new Promise(res => setTimeout(res, t));
+  r.probe = {};
+  for (const kind of probe) {
+    const out = r.probe[kind] = {};
+    let s = null;
+    try {
+      s = await navigator.mediaDevices.getUserMedia({[kind === 'camera' ? 'video' : 'audio']: true});
+      const t = s.getTracks()[0];
+      out.label = t.label; out.state = t.readyState;
+      const st = t.getSettings(); out.settings = {w: st.width, h: st.height, fps: st.frameRate,
+                                                  rate: st.sampleRate, device: (st.deviceId || '').slice(0, 12)};
+      const w = globalThis.__webprobeMedia;
+      if (kind === 'camera' && engine === 'webkit') {
+        // el WPE headless no saca cuadros de un MediaStream en <video> (y con un canvas en el DOM
+        // tumba la página): se cuentan los cuadros que dibuja el shim, si la cámara es la falsa.
+        const f0 = w ? w.frames : 0;
+        await sleep(Math.min(1400, ms));
+        out.pixels = 'n/a en webkit (un <video> con MediaStream no muestra cuadros en headless)';
+        if (w && /^webprobe/.test(t.label)) { out.shim_frames = w.frames - f0; out.moving = out.shim_frames > 0; }
+      } else if (kind === 'camera') {
+        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = s;
+        await Promise.race([v.play(), sleep(3000).then(() => { throw new Error('el <video> no arrancó en 3 s'); })]);
+        const c = document.createElement('canvas'); c.width = 160; c.height = 90;
+        const x = c.getContext('2d', {willReadFrequently: true});
+        await sleep(Math.min(700, ms / 2));
+        x.drawImage(v, 0, 0, 160, 90); const a = x.getImageData(0, 0, 160, 90).data.slice();
+        await sleep(Math.min(700, ms / 2));
+        x.drawImage(v, 0, 0, 160, 90); const b = x.getImageData(0, 0, 160, 90).data;
+        let diff = 0, sum = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          diff += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+          sum += a[i] + a[i + 1] + a[i + 2];
+        }
+        const px = a.length / 4;
+        out.mean_luma = +(sum / px / 3).toFixed(1); out.frame_diff = +(diff / px / 3).toFixed(2);
+        out.moving = out.frame_diff > 0.5;
+        v.srcObject = null;
+      } else {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        try { await ac.resume(); } catch (e) {}
+        const an = ac.createAnalyser(); an.fftSize = 2048; ac.createMediaStreamSource(s).connect(an);
+        const buf = new Float32Array(an.fftSize); let peak = 0, acc = 0, n = 0;
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          await sleep(50); an.getFloatTimeDomainData(buf);
+          let e = 0; for (const v of buf) e += v * v; const rms = Math.sqrt(e / buf.length);
+          peak = Math.max(peak, rms); acc += rms; n++;
+        }
+        out.rms_avg = +(acc / Math.max(1, n)).toFixed(4); out.rms_peak = +peak.toFixed(4);
+        out.dbfs_peak = peak > 0 ? +(20 * Math.log10(peak)).toFixed(1) : null;
+        out.audible = peak > 0.001; out.ctx_state = ac.state;
+        await ac.close();
+      }
+    } catch (e) { out.error = e.name + ': ' + e.message; }
+    if (s) { s.getTracks().forEach(t => t.stop()); out.released = s.getTracks().every(t => t.readyState === 'ended'); }
+  }
+  return r;
+}
+"""
+
+# "Raw : yuyv422 : YUYV 4:2:2 : 1280x720 640x480": el nombre largo trae ':' propios, así que se separa
+# por " : " con espacios.
+_FFMPEG_FMT = re.compile(r"(Compressed|Raw)\s*:\s+(\S+)\s+:\s+(.*?)\s+:\s+(\d.*)$")
+
+
+def _v4l2_formats(dev: str):
+    """Formatos de captura de un /dev/video* según ffmpeg (consulta por ioctl: no abre el stream)."""
+    try:
+        p = subprocess.run(["ffmpeg", "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", dev],
+                           capture_output=True, text=True, timeout=6)
+    except Exception as e:
+        return f"ffmpeg falló: {e}"
+    fmts = []
+    for line in p.stderr.splitlines():
+        m = _FFMPEG_FMT.search(line)
+        if m:
+            sizes = m.group(4).split()
+            top = max(sizes, key=lambda z: [int(x) for x in z.split("x")] if re.fullmatch(r"\d+x\d+", z)
+                      else [0, 0], default="?")
+            fmts.append(f"{m.group(2)} ({m.group(3)}) hasta {top}")
+    return fmts or "sin formatos de captura (suele ser el nodo de metadatos de la misma cámara)"
+
+
+def _dev_users(dev: str) -> list:
+    """Procesos (de este usuario) que tienen abierto el dispositivo."""
+    users = []
+    for fd_dir in glob.glob("/proc/[0-9]*/fd"):
+        try:
+            if any(os.readlink(os.path.join(fd_dir, fd)) == dev for fd in os.listdir(fd_dir)):
+                pid = fd_dir.split("/")[2]
+                with open(f"/proc/{pid}/comm") as fh:
+                    users.append(f"{pid}:{fh.read().strip()}")
+        except Exception:
+            continue
+    return users
+
+
+def _host_media() -> dict:
+    cams = []
+    devs = sorted(glob.glob("/dev/video*"), key=lambda d: int(re.sub(r"\D", "", d) or 0))
+    for dev in devs:
+        n = os.path.basename(dev)
+        try:
+            with open(f"/sys/class/video4linux/{n}/name") as fh:
+                name = fh.read().strip()
+        except Exception:
+            name = "?"
+        row = {"dev": dev, "name": name, "access": os.access(dev, os.R_OK | os.W_OK)}
+        if row["access"] and shutil.which("ffmpeg"):
+            row["formats"] = _v4l2_formats(dev)
+        users = _dev_users(dev)
+        if users:
+            row["in_use_by"] = users
+        cams.append(row)
+    out = {"cameras": cams or "no hay /dev/video*"}
+    if not shutil.which("ffmpeg"):
+        out["note"] = "sin ffmpeg: no se listan formatos"
+    if shutil.which("pactl"):
+        try:
+            p = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=4)
+            out["microphones"] = [ln.split("\t")[1] for ln in p.stdout.splitlines()
+                                  if "\t" in ln and not ln.split("\t")[1].endswith(".monitor")]
+        except Exception as e:
+            out["microphones"] = f"pactl falló: {e}"
+    return out
+
+
+async def _tool_media_devices(arguments: dict) -> str:
+    probe = arguments.get("probe") or []
+    if probe is True:
+        probe = ["camera", "microphone"]
+    elif isinstance(probe, str):
+        probe = [probe]
+    probe = [k for k in probe if k in _MEDIA_KINDS]
+    ms = max(300, min(int(arguments.get("probe_ms", 1200)), 5000))
+    out = {"host": await asyncio.to_thread(_host_media)}
+    if arguments.get("tab") or (_state.active in _state.tabs and _any_alive()):
+        page = await _ensure_page(arguments.get("tab"))
+        tid = _tab_of(page)
+        info = _state.tabs.get(tid) or {}
+        out["tab"] = {"id": tid, "browser": info.get("engine"), "media": _media_tag(info.get("media"))}
+        out["page"] = await asyncio.wait_for(
+            page.evaluate(_JS_MEDIA_REPORT, {"probe": probe, "ms": ms, "engine": info.get("engine")}),
+            timeout=15 + len(probe) * (ms / 1000 + 5))
+        pg = out["page"]
+        if not pg.get("media_devices"):
+            out["hint"] = ("la página no tiene navigator.mediaDevices: no es un contexto seguro "
+                           "(about:blank o http fuera de localhost). Navegá a https:// o a localhost.")
+    else:
+        out["tab"] = "(sin pestaña viva: solo el equipo; no se arranca el browser para esto)"
+    return json.dumps(out, ensure_ascii=False, indent=1)
+
+
 _DISPATCH = {
+    "set_media": _tool_set_media,
+    "media_devices": _tool_media_devices,
     "gpu_info": _tool_gpu_info,
     "calibrate": _tool_calibrate,
     "set_device_class": _tool_set_device_class,
@@ -3550,11 +4154,34 @@ async def list_tools() -> list[types.Tool]:
         ],
     }}
     browser_param = {"browser": {"type": "string", "enum": list(_VALID_ENGINES),
-                                 "description": "motor del navegador (chromium|firefox|webkit). Conviven en paralelo; default: el de la tab activa o chromium"}}
+                                 "description": ("motor del navegador (chromium|firefox|webkit|chrome). Conviven en paralelo; "
+                                                 "default: el de la tab activa o chromium. chrome = el Google Chrome del sistema: "
+                                                 "lo que es solo-chromium (CDP, throttling, trazas) también vale ahí, y es el único "
+                                                 "que en headless captura la cámara y el micrófono reales (media real).")}}
+    media_param = {"media": {
+        "description": (
+            "Cámara y micrófono de esta tab. Modos por tipo: 'none' (no hay dispositivo: NotFoundError), "
+            "'fake' (cámara = canvas que se mueve con reloj y número de cuadro, o `video_file`; micrófono = "
+            "tono de 440 Hz, o `audio_file` en bucle), 'real' (los del equipo: solo browser='chrome', o "
+            "chromium headed; va en un context propio con el permiso concedido), 'denied' (NotAllowedError, "
+            "el control negativo). Lo falso va por un init script de la página: sobrevive a recargas, sirve "
+            "en los 4 motores y enumerateDevices / permissions.query lo reflejan. Lo que no nombres queda "
+            "en 'none'. String = el mismo modo para los dos ('fake'). Sin `media`, la tab se comporta como "
+            "siempre (getUserMedia nativo)."),
+        "anyOf": [
+            {"type": "string", "enum": list(_MEDIA_MODES)},
+            {"type": "object", "properties": {
+                "camera": {"type": "string", "enum": list(_MEDIA_MODES)},
+                "microphone": {"type": "string", "enum": list(_MEDIA_MODES)},
+                "video_file": {"type": "string", "description": "video que hace de cámara (mp4/webm que el motor reproduzca), en bucle. Con camera='fake'"},
+                "audio_file": {"type": "string", "description": "audio que hace de micrófono (wav/mp3/ogg), en bucle. Con microphone='fake'"},
+            }},
+        ],
+    }}
     return [
         types.Tool(
             name="status",
-            description=f"Estado de {SERVER_LABEL}: versión del server (para detectar si el proceso MCP quedó stale tras actualizar), running, qué navegadores están vivos (chromium/firefox/webkit conviven), tabs (cada una con su motor), url, modo. Barato: NO arranca el browser.",
+            description=f"Estado de {SERVER_LABEL}: versión del server (para detectar si el proceso MCP quedó stale tras actualizar), running, qué navegadores están vivos (chromium/firefox/webkit/chrome conviven), tabs (cada una con su motor), url, modo. Barato: NO arranca el browser.",
             inputSchema={"type": "object", "properties": {}},
         ),
         types.Tool(
@@ -3751,7 +4378,7 @@ async def list_tools() -> list[types.Tool]:
         ),
         types.Tool(
             name="set_mode",
-            description="Ajusta modo de runtime: 'headed' (headless↔headed, teardown+relaunch; gobernado por allow_headed) y/o 'reduced_motion' (emula prefers-reduced-motion sin relanzar — valida la rama useReducedMotion/reduced-motion del DS: en 'reduce' las animaciones gateadas quedan estáticas; matchMedia y entrance_animation_check lo reflejan). SCROLLBARS: el chromium headless NO renderiza scrollbars clásicos (da ~2px thin y NO honra ::-webkit-scrollbar) → offsetWidth-clientWidth no representa lo que ve el usuario. Para auditar usabilidad de scroll/scrollbars (ancho real, thumb agarrable) activá headed=true: ahí el scrollbar es clásico (~16px, reserva espacio). Requiere display (WSLg en WSL). Pasá al menos uno; ambos opcionales. reduced_motion y la sesión persisten al relaunch por headed. headed aplica a TODOS los motores: si tenés chromium y firefox vivos, ambos se relanzan headed.",
+            description="Ajusta modo de runtime: 'headed' (headless↔headed, teardown+relaunch; gobernado por allow_headed) y/o 'reduced_motion' (emula prefers-reduced-motion sin relanzar — valida la rama useReducedMotion/reduced-motion del DS: en 'reduce' las animaciones gateadas quedan estáticas; matchMedia y entrance_animation_check lo reflejan). SCROLLBARS: el chromium headless NO renderiza scrollbars clásicos (da ~2px thin y NO honra ::-webkit-scrollbar) → offsetWidth-clientWidth no representa lo que ve el usuario. Para auditar usabilidad de scroll/scrollbars (ancho real, thumb agarrable) activá headed=true: ahí el scrollbar es clásico (~16px, reserva espacio). Requiere display (WSLg en WSL). Pasá al menos uno; ambos opcionales. reduced_motion, la clase y los medios de cada tab persisten al relaunch, y las cookies + localStorage también. ⚠ El sessionStorage NO: relanzar un motor borra las sesiones que vivan ahí y las tabs vuelven en blanco — avisá antes al usuario si hay un login en curso (la respuesta lista qué tabs lo perdieron). headed aplica a TODOS los motores: si tenés chromium y firefox vivos, ambos se relanzan headed.",
             inputSchema={"type": "object", "properties": {
                 "headed": {"type": "boolean", "description": "true=ventana visible (WSLg) — también habilita scrollbars clásicos (~16px) para auditarlos; false=headless (scrollbars thin/overlay no representativos)"},
                 "reduced_motion": {"type": "string", "enum": ["reduce", "no-preference"], "description": "emula la media query prefers-reduced-motion ('reduce' = usuario pidió menos movimiento)"},
@@ -3761,7 +4388,7 @@ async def list_tools() -> list[types.Tool]:
         ),
         types.Tool(
             name="open_tab",
-            description=f"Abre una pestaña nueva (opcionalmente navega) en el motor `browser` (chromium|firefox|webkit; default chromium) y el dispositivo `device` (default: desktop). Respeta --max-tabs={args.max_tabs} con LRU-evict. Retorna su tab_id. Para tener chromium y firefox abiertos a la vez: open_tab(browser='chromium') + open_tab(browser='firefox'). Para auditar responsive comparando desktop vs móvil sin perder ninguno: open_tab(label='desk') + open_tab(browser='webkit', device='iPhone 15 Pro', label='mob') → cada tab queda viva en su propio context.",
+            description=f"Abre una pestaña nueva (opcionalmente navega) en el motor `browser` (chromium|firefox|webkit|chrome; default chromium), el dispositivo `device` (default: desktop) y con la cámara/micrófono de `media` (falsos, reales, ausentes o negados). Respeta --max-tabs={args.max_tabs} con LRU-evict. Retorna su tab_id. Para tener chromium y firefox abiertos a la vez: open_tab(browser='chromium') + open_tab(browser='firefox'). Para auditar responsive comparando desktop vs móvil sin perder ninguno: open_tab(label='desk') + open_tab(browser='webkit', device='iPhone 15 Pro', label='mob') → cada tab queda viva en su propio context.",
             inputSchema={"type": "object", "properties": {
                 "url": {"type": "string", "description": "URL/ruta a abrir (opcional)"},
                 "label": {"type": "string", "description": "etiqueta legible (opcional)"},
@@ -3769,6 +4396,22 @@ async def list_tools() -> list[types.Tool]:
                                  "description": "capacidad a emular en esta tab (CPU/red/cores/RAM). `device` emula la FORMA, esto emula la CAPACIDAD: sin esto un viewport de celu sobre tu desktop siempre da verde. low_end = 6x CPU + slow_4g. Ver set_device_class."},
                 **browser_param,
                 **device_param,
+                **media_param,
+            }},
+        ),
+        types.Tool(
+            name="set_media",
+            description="Cambia los medios de una tab abierta sin recargar (la página le pregunta la config al server en cada getUserMedia). Pasar una cámara falsa a 'denied' o 'none' termina sus pistas vivas con 'ended', como al retirar el permiso: es el control negativo a mitad de llamada. Lo real no se prende ni se apaga acá (vive en su propio context): abrí otra tab.",
+            inputSchema={"type": "object", "properties": {**media_param, **tab}, "required": ["media"]},
+        ),
+        types.Tool(
+            name="media_devices",
+            description="Qué cámaras y micrófonos hay. Del EQUIPO: /dev/video* con nombre, permiso, formatos (ffmpeg) y qué proceso lo tiene abierto, y las fuentes de audio (pactl). De la PÁGINA (si hay tab viva): enumerateDevices, permissions.query, y el estado del shim de medios (llamadas, cuadros, errores). `probe` abre una captura corta por tipo, mide (cuadros que cambian / nivel de audio) y la suelta. No arranca el browser si no hay tabs.",
+            inputSchema={"type": "object", "properties": {
+                "probe": {"anyOf": [{"type": "boolean"}, {"type": "array", "items": {"type": "string", "enum": ["camera", "microphone"]}}],
+                          "description": "true = probar cámara y micrófono; o la lista de tipos. Usa el getUserMedia de la página (con los medios de la tab)."},
+                "probe_ms": {"type": "integer", "default": 1200, "description": "duración de cada captura de prueba (300-5000)"},
+                **tab,
             }},
         ),
         types.Tool(
@@ -3781,7 +4424,7 @@ async def list_tools() -> list[types.Tool]:
         ),
         types.Tool(
             name="list_tabs",
-            description="Lista las pestañas abiertas: id, label, browser (motor: chromium|firefox|webkit), device (dispositivo emulado, 'desktop' si ninguno), url, cuál es la activa e idle_s.",
+            description="Lista las pestañas abiertas: id, label, browser (motor: chromium|firefox|webkit|chrome), device (dispositivo emulado, 'desktop' si ninguno; '+real:camera' = context con la cámara del equipo), url, cuál es la activa, idle_s y media (si la tab tiene medios).",
             inputSchema={"type": "object", "properties": {}},
         ),
         types.Tool(
@@ -3796,7 +4439,7 @@ async def list_tools() -> list[types.Tool]:
         ),
         types.Tool(
             name="close_browser",
-            description="Cierra navegadores (libera RAM). Sin `browser` cierra TODOS los motores vivos; con `browser` cierra solo ese (chromium|firefox|webkit). La próxima llamada que lo necesite lo relanza solo, conservando su sesión.",
+            description="Cierra navegadores (libera RAM). Sin `browser` cierra TODOS los motores vivos; con `browser` cierra solo ese (chromium|firefox|webkit|chrome). La próxima llamada que lo necesite lo relanza solo, conservando cookies y localStorage. ⚠ El sessionStorage se pierde: la respuesta dice qué tabs lo tenían.",
             inputSchema={"type": "object", "properties": {**browser_param}},
         ),
         types.Tool(
@@ -3965,7 +4608,7 @@ async def list_tools() -> list[types.Tool]:
                 "Clases: desktop (sin throttle) · flagship (1.5x, wifi) · mid (4x, fast_4g) · "
                 "low_end (6x, slow_4g, 4 cores, 2GB). Pegajosa: la tab la conserva entre navegaciones, "
                 "y cada clase vive en su propia tab (podés comparar sin perder ninguna). "
-                "Sin `name` lista las clases. Chromium-only (va por CDP). "
+                "Sin `name` lista las clases. Solo chromium/chrome (va por CDP). "
                 "OJO: NO toca la GPU — si el jank es por blur/WebGL, eso es gpu_tier."),
             inputSchema={"type": "object", "properties": {
                 "name": {"type": "string", "enum": list(_DEVICE_CLASSES),
@@ -4002,7 +4645,7 @@ async def list_tools() -> list[types.Tool]:
                 "Frames dropeados según el COMPOSITOR del browser (vía trace), no vía requestAnimationFrame. "
                 "Es más fiel que measure_fps bajo throttling: el contador rAF corre en el main thread "
                 "ralentizado y compite con la página que está midiendo. Por defecto dispara un fling "
-                "táctil real. Chromium-only."),
+                "táctil real. Solo chromium/chrome."),
             inputSchema={"type": "object", "properties": {
                 "duration_ms": {"type": "integer", "default": 3000},
                 "action": {"type": "string", "enum": ["touch_scroll", "scroll", "none"],
@@ -4018,7 +4661,7 @@ async def list_tools() -> list[types.Tool]:
                 "Scroll por GESTO TÁCTIL real (fling del compositor, vía CDP), no window.scrollBy. "
                 "La diferencia importa: scrollBy corre en el main thread y nunca recorre el camino "
                 "que hace un dedo en un celu — justo el que se traba cuando hay listeners "
-                "touch/wheel no-passive. Requiere allow_interact + chromium."),
+                "touch/wheel no-passive. Requiere allow_interact + chromium o chrome."),
             inputSchema={"type": "object", "properties": {
                 "distance_px": {"type": "integer", "default": 1500},
                 "duration_ms": {"type": "integer", "default": 500},
@@ -4061,6 +4704,8 @@ async def list_tools() -> list[types.Tool]:
                            "default": "touch_scroll"},
                 "duration_ms": {"type": "integer", "default": 2500},
                 "scroll_px": {"type": "integer", "default": 2000},
+                "browser": {"type": "string", "enum": list(_CHROMIUM_FAMILY), "default": "chromium",
+                            "description": "motor (el throttling va por CDP: chromium o chrome)"},
             }},
         ),
     ]

@@ -13,6 +13,9 @@ dolores al probar landings desde Claude Code:
 3. **Reproducir el celular lento desde la PC** (v0.5.6) — CPU/red/GPU throttleadas, gesto
    táctil real y auditoría de causas, para encontrar el stutter *antes* del deploy en vez de
    descubrirlo en el dispositivo. Ver "Emular un celular lento".
+4. **Probar cámara, micrófono y llamadas de video** (v0.5.8) — cámara y micrófono falsos,
+   reales o negados por pestaña, y el Google Chrome del sistema como cuarto motor. Ver
+   "Cámara y micrófono (`media`)".
 
 ## ¿Por qué custom y no `@playwright/mcp` oficial?
 
@@ -28,11 +31,11 @@ navegar/click es trivial para el scope (tus landings, en chromium/firefox/webkit
 | Grupo | Tool | Uso |
 |---|---|---|
 | Sesión | `status` | Estado (running, **qué motores están vivos**, tabs con su motor, url, modo). Barato: **no** arranca el browser. |
-| Sesión | `goto` | Navega a una URL (relativa a `--base-url` o completa). Arranca el browser solo. **`browser`** elige el motor (`chromium`\|`firefox`\|`webkit`) — los 3 conviven a la vez sin pisarse (ver sección Multi-navegador). **`device`** emula un celular/tablet completo (ver sección Responsive). **`bypass_cache=true`** fuerza fetch de red (hard-load) — tras rebuild del frontend en apps sin hashing de assets. |
+| Sesión | `goto` | Navega a una URL (relativa a `--base-url` o completa). Arranca el browser solo. **`browser`** elige el motor (`chromium`\|`firefox`\|`webkit`\|`chrome`) — conviven a la vez sin pisarse (ver sección Multi-navegador). **`device`** emula un celular/tablet completo (ver sección Responsive). **`bypass_cache=true`** fuerza fetch de red (hard-load) — tras rebuild del frontend en apps sin hashing de assets. |
 | Sesión | `list_devices` | Enumera los presets de dispositivo para `device` (los mismos del device toolbar de DevTools). Sin `filter` = solo nombres (~133); con `filter` (`'iphone'`, `'pixel'`…) = viewport, dpr, mobile, touch y motor emulado. Barato: **no** arranca el browser. |
 | Sesión | `reload`, `set_viewport` | Recargar (`bypass_cache=true` = hard-reload, ignora caché) / cambiar **solo el tamaño** del viewport (para móvil de verdad → `device`, ver sección Responsive). |
 | Sesión | `save_storage_state`, `load_storage_state` | Persisten/cargan la sesión (cookies+localStorage) a disco para reusarla entre llamadas/arranques → saltar el login. No mutan (sin gate). El server además persiste la sesión en memoria entre recreaciones de context. |
-| Sesión | `set_mode` | `headed` (headless↔headed en runtime, gate `allow_headed`) y/o `reduced_motion` (`reduce`\|`no-preference`, emula prefers-reduced-motion sin relanzar — valida la rama `useReducedMotion` del DS). **headed también habilita scrollbars clásicos** (headless da thin/overlay no representativo — ver sección scrollbars). |
+| Sesión | `set_mode` | `headed` (headless↔headed en runtime, gate `allow_headed`) y/o `reduced_motion` (`reduce`\|`no-preference`, emula prefers-reduced-motion sin relanzar — valida la rama `useReducedMotion` del DS). **headed también habilita scrollbars clásicos** (headless da thin/overlay no representativo — ver sección scrollbars). ⚠ `headed` y `gpu_tier` **relanzan los motores y borran el `sessionStorage`** de las tabs vivas: avisá antes (ver "Sesiones"). |
 | **Interacción** | `click` | Click en un elemento (botón Entrar/Generar/Aplicar/Aprobar). Selector CSS/`text=`/`role=`; `nth` desambigua. Reporta si navegó (URL+title) o cambió estado. **`force=true`** dispara el click a nivel DOM (dispatchEvent) para targets tapados por un overlay/canvas WebGL (ver gotcha abajo). **`position={x,y}`** clickea un offset (px) dentro del elemento (scrollbar/canvas/mapa/slider). |
 | **Interacción** | `fill` | Escribe en un input/textarea (usuario/contraseña/intent/body). Limpia+setea+dispara `input` (React lo capta). **No hace eco del valor** (secreto): solo longitud. |
 | **Interacción** | `type` | Teclea tecla-a-tecla (keydown/keyup reales) — para inputs que ignoran `fill` (máscaras, handlers por tecla). `clear`+`delay_ms`. Preferí `fill` salvo que no dispare el framework. |
@@ -45,8 +48,10 @@ navegar/click es trivial para el scope (tus landings, en chromium/firefox/webkit
 | **Interacción** | `set_input_files` | Sube archivo(s) a un `<input type=file>` (Adjuntar/subir), sin abrir el picker del SO. Valida que las rutas existan. |
 | **Interacción** | `evaluate` | Ejecuta JS arbitrario y devuelve el resultado (JSON, capado). Escape hatch: **sembrar un token y saltar el login** en test, leer storage/DOM, disparar handlers. `arg` JSON opcional → función (no interpola secretos). |
 | **Sync** | `wait_for` | Espera que un selector llegue a `visible`/`hidden`/`attached`/`detached` — sincroniza pasos del flujo (tras Aplicar, esperar el toast / que el spinner desaparezca). No muta (no requiere `allow_interact`). |
-| Pestañas | `open_tab`, `list_tabs`, `switch_tab`, `close_tab` | Multi-pestaña (comparar variantes lado a lado). `open_tab` acepta **`browser`** (abre la tab en ese motor); `list_tabs` muestra el motor de cada tab. |
-| Pestañas | `close_browser` | Cierra navegadores y libera RAM. Sin args cierra **todos** los motores vivos; con **`browser`** cierra solo ese (conserva su sesión para relanzar sin re-login). |
+| Pestañas | `open_tab`, `list_tabs`, `switch_tab`, `close_tab` | Multi-pestaña (comparar variantes lado a lado). `open_tab` acepta **`browser`** (abre la tab en ese motor) y **`media`** (cámara y micrófono de la tab); `list_tabs` muestra el motor y los medios de cada tab. |
+| Pestañas | `close_browser` | Cierra navegadores y libera RAM. Sin args cierra **todos** los motores vivos; con **`browser`** cierra solo ese (conserva cookies y localStorage para relanzar sin re-login; el `sessionStorage` se pierde y la respuesta lo dice). |
+| **Medios** | `set_media` | Cambia la cámara/micrófono de una tab abierta **sin recargar**. Pasar la cámara falsa a `denied` termina sus pistas con `ended`, como al retirar el permiso a mitad de llamada. |
+| **Medios** | `media_devices` | Cámaras y micrófonos del **equipo** (`/dev/video*` con formatos de ffmpeg y quién la tiene abierta; fuentes de `pactl`) y de la **página** (`enumerateDevices`, `permissions.query`, estado del shim). `probe` abre una captura corta, mide (cuadros que cambian / nivel de audio) y la suelta. |
 | Inspección | `inspect_buttons` | **Resumen** de un DS: `{total, warns, signatures[], offenders[]}` — agrupa botones idénticos por firma (NO devuelve 153 clones), detalla solo los ofensores (motion+transform o `transition:all` con duración >0). `include_all` para el array completo. |
 | Inspección | `query`, `get_computed_style`, `outer_html` | Props clave de un selector / estilos computados acotados / outerHTML sin truncar (depurar qué clase ganó). |
 | **Audit** | `audit_motion_transform` | Design system: marca nodos Motion cuyo CSS transiciona `transform`/`all` con duración >0 (el CSS pelea con la animación de Motion). |
@@ -57,13 +62,13 @@ navegar/click es trivial para el scope (tus landings, en chromium/firefox/webkit
 | **Perf** | `entrance_animation_check` | ¿La animación de entrada **on-load** dispara o el elemento aparece estático? + reduced-motion (`nth` opcional). |
 | **Perf** | `interaction_animation` | Animación por **click/hover** (modal/drawer): todos los ejes (translateX/Y+scale, scale normalizado por tamaño), `settle_ms`+`opacity_settle_ms`, overshoot **con magnitud** (%), `nth` en trigger/target, `reset` (escape/reload/none) para destapar el siguiente. Target **opcional** → mide el propio trigger (hover sobre un botón). `target_within_trigger` (CSS relativo al trigger ya resuelto) para transform propagado padre→hijo: sigue a `trigger_nth` sin nth global desalineado. Verdict ok/overshoot_leve(>5%)/overshoot_fuerte(>15%)/opacity_incompleta. |
 | **Perf** | `web_vitals` | LCP, CLS, INP, TBT. |
-| **Celu lento** | `set_device_class` | Emula la **capacidad** (CPU lenta, red móvil, pocos cores, poca RAM): `desktop`\|`flagship`\|`mid`\|`low_end`. El eje que le falta a `device`, que solo emula la forma. Pegajoso por tab; cada clase vive en su tab. Chromium-only (CDP). Ver sección "Emular un celular lento". |
+| **Celu lento** | `set_device_class` | Emula la **capacidad** (CPU lenta, red móvil, pocos cores, poca RAM): `desktop`\|`flagship`\|`mid`\|`low_end`. El eje que le falta a `device`, que solo emula la forma. Pegajoso por tab; cada clase vive en su tab. Solo chromium y chrome (CDP). Ver sección "Emular un celular lento". |
 | **Celu lento** | `gpu_info` | Backend gráfico **real** (renderer WebGL + featureStatus). Headless suele caer a SwiftShader **sin avisar** → todo FPS de canvas/WebGL/blur medido así no representa nada. Corrélo antes de creerle a una medición gráfica. |
 | **Celu lento** | `calibrate` | Benchmark de CPU del host → multiplicador necesario para cada dispositivo objetivo. Sin esto, "6x" significa cosas distintas en cada máquina y ningún umbral es portable. |
-| **Celu lento** | `frame_stats` | Frames dropeados según el **compositor** (trace del browser), no rAF. Más fiel bajo throttling: el contador rAF vive en el main thread ralentizado y compite con la página que mide. Chromium-only. |
+| **Celu lento** | `frame_stats` | Frames dropeados según el **compositor** (trace del browser), no rAF. Más fiel bajo throttling: el contador rAF vive en el main thread ralentizado y compite con la página que mide. Solo chromium y chrome. |
 | **Celu lento** | `scroll_gesture` | Scroll por **gesto táctil real** (fling del compositor vía CDP), no `window.scrollBy`. Es el path que recorre un dedo en un celu — el que se traba con listeners no-passive. Gate `allow_interact`. |
 | **Celu lento** | `mobile_perf_audit` | Las **causas** del jank móvil: listeners touch/wheel no-passive, área de blur/backdrop-filter, animaciones sobre props de layout, `transition:all` global, will-change, megapíxeles de canvas, filtros SVG, imágenes sobredimensionadas. Devuelve hallazgos priorizados con su fix. |
-| **Celu lento** | `perf_matrix` | La misma página en varias `device_class` lado a lado, en tabla. Responde de una "¿en qué punto se rompe?". |
+| **Celu lento** | `perf_matrix` | La misma página en varias `device_class` lado a lado, en tabla. Responde de una "¿en qué punto se rompe?". `browser` = `chromium` (default) o `chrome`. |
 | Captura | `screenshot` | PNG: `return=inline` (default, base64, se ve directo en el resultado) o `return=path` (disco, barato, reporta **dims reales**, requiere `Read` aparte para verla). `selector` recorta al elemento (un ancestro con `overflow` puede clipear → `full_page` o apuntá al contenedor scrollable). |
 | Captura | `record_trace` | Playwright trace (pesado, opt-in) a `--artifact-dir`. |
 
@@ -164,7 +169,7 @@ autenticar, y `load_storage_state(path?)` + `goto` para reusarla.
    cerrar, el reaper limpia. Al cerrar Claude Code, el proceso muere y se lleva el
    Chromium — nunca queda huérfano. Cualquier timeout en `0` desactiva esa capa.
 
-## Multi-navegador (chromium + firefox + webkit a la vez)
+## Multi-navegador (chromium + firefox + webkit + chrome a la vez)
 
 **Una sola instancia del MCP maneja los 3 motores vivos en paralelo** (desde v0.5.2). No
 hace falta registrar `webprobe-firefox` aparte: el agente elige el motor con el parámetro
@@ -193,10 +198,129 @@ Detalles del modelo:
 - **Compatibilidad**: las instancias ya registradas (`--browser=chromium`) siguen igual; el
   multi-browser es aditivo (el `--browser` pasa a ser solo el motor por defecto).
 
+### El cuarto motor: `chrome` (v0.5.8)
+
+`browser="chrome"` abre el **Google Chrome del sistema** (`/usr/bin/google-chrome`, con
+`channel="chrome"` de Playwright), no el Chromium que baja Playwright. Habla CDP igual que
+chromium, así que todo lo "solo chromium" (`device_class`, `frame_stats`, `gpu_info`,
+`scroll_gesture`, `perf_matrix`, `bypass_cache`) vale también ahí.
+
+Cuándo usarlo:
+- **Cámara o micrófono reales** (`media` con `real`): en headless es **el único** que captura. El
+  chromium de Playwright headless es el *headless shell*, que no tiene captura de dispositivos
+  (`getUserMedia` da `NotSupportedError`).
+- **Ver lo que ve el usuario en Chrome de verdad**: el mismo binario, versión y códecs que tiene
+  instalados la gente, no un Chrome for Testing.
+
+Lo que **ya no** es motivo para usarlo: H.264. Desde Playwright 1.65, chromium y webkit también
+codifican y decodifican H.264 `42e01f` en WebRTC, y los cuatro reproducen MP4 H.264 (tabla abajo).
+Con 1.49 no lo hacía ninguno, y por eso las llamadas de video de LiveKit no se podían probar.
+
+| Motor (Playwright 1.65.2) | Versión | WebRTC H.264 `42e01f` (loopback) | `<video>` MP4 H.264 | `getUserMedia` real |
+|---|---|---|---|---|
+| `chromium` | Chrome for Testing 159 | ✅ codifica y decodifica | ✅ `probably` | ❌ headless shell (✅ headed) |
+| `chrome` | Google Chrome 156 del sistema | ✅ | ✅ | ✅ también en headless |
+| `firefox` | Firefox 159 | ⚠️ solo si el escritorio estuvo **20 s inactivo** (ver abajo) | ✅ | — (sin permiso por tab) |
+| `webkit` | WebKit 27.2 | ✅ | ✅ | — (sin permiso por tab) |
+
+**Firefox y OpenH264: de mejor esfuerzo.**
+- **No trae el códec.** Firefox lo baja él mismo de Cisco con su gestor de plugins GMP, que
+  Playwright apaga (`media.gmp-manager.updateEnabled=false` en su `playwright.cfg`). webprobe lo
+  arranca con esa preferencia en `true`, y el plugin queda en el perfil temporal: se baja de nuevo en
+  cada arranque.
+- **La descarga depende de que nadie use el equipo.** Mirado en el código de este Firefox
+  (`BrowserGlue._scheduleBestEffortUserIdleTasks`, `LATE_TASKS_IDLE_TIME_SEC = 20`, fijo): la
+  dispara una tarea que corre solo cuando el servicio de inactividad del sistema ve **20 s sin
+  teclado ni ratón en el escritorio**. Con el dueño trabajando puede no llegar nunca.
+- **Lo medido:** dos veces llegó (24 s y ~75 s tras arrancar) y dos veces no, en 60 y 90 s.
+- **Mientras no llega,** la oferta anuncia H.264 pero no codifica un solo cuadro
+  (`framesEncoded: 0`).
+- **Para H.264 seguro: chromium, chrome o webkit.** Firefox, como comparación, cuando el equipo
+  esté quieto.
+- **La ruta no se puede mover.** `GMPProvider` la arma siempre dentro del perfil, así que no hay
+  preferencia que apunte a una copia ya bajada. La salida sería `MOZ_GMP_PATH`, sin implementar:
+  ver el informe.
+
 > **WebKit necesita libs del SO** (la primera vez): `sudo <venv>/playwright install-deps webkit`
 > (libwoff1, libgstreamer*, libavif, libenchant, libsecret, libmanette). Sin ellas, `goto(...,
 > browser="webkit")` devuelve un mensaje claro pidiendo ese comando. Chromium y Firefox ya
 > funcionan sin paso extra.
+
+## Cámara y micrófono (`media`)
+
+Cada tab puede tener su cámara y su micrófono. Se pasan en `open_tab` y se cambian con `set_media`:
+
+```
+open_tab(url, browser="chrome", media={"camera": "fake", "microphone": "fake",
+                                       "audio_file": "/ruta/voz.wav"})
+open_tab(url, browser="chrome", media={"camera": "real"})        # la cámara del equipo
+open_tab(url, media={"camera": "denied", "microphone": "fake"})  # el control negativo
+open_tab(url, browser="webkit", media="fake")                    # string = los dos tipos
+set_media(tab="t2", media={"camera": "denied", "microphone": "fake"})
+media_devices(tab="t2", probe=true)
+```
+
+| Modo | Qué ve la página |
+|---|---|
+| `none` | No hay dispositivo: `getUserMedia` da `NotFoundError` y `enumerateDevices` no lo lista. Es el valor de lo que no nombrás. |
+| `fake` | **Cámara**: un canvas de 1280×720 (o lo que pidan los constraints) con degradado que gira, reloj con milisegundos y número de cuadro; o el `video_file` en bucle. **Micrófono**: un tono de 440 Hz; o el `audio_file` (wav/mp3/ogg) en bucle. Los dispositivos se llaman `webprobe: cámara falsa` / `webprobe: micrófono falso` y `permissions.query` da `granted`. |
+| `real` | Los del equipo. Solo `browser="chrome"` (o `chromium` headed); en firefox/webkit, `open_tab` falla con el porqué. |
+| `denied` | `NotAllowedError: Permission denied`; `permissions.query` da `denied` y `enumerateDevices` lo lista sin id ni nombre, como un browser sin permiso. |
+
+Sin `media`, la tab se comporta como siempre: `getUserMedia` nativo y, en headless, sin permiso.
+
+**Cómo está hecho, y por qué así.**
+- **Lo falso va por un init script de la página** (`page.add_init_script`), no por flags del
+  browser. Por eso **sobrevive a las recargas** y anda en los cuatro motores, incluso en WebKit, que
+  no tiene `getUserMedia` propio en headless. Reemplaza el `fake-camera.js` y el micrófono del WAV
+  que se pegaban a mano con `evaluate` y se perdían al recargar. Los flags de Chromium
+  (`--use-fake-device-for-media-stream`) son de todo el proceso y no dejarían que una tab tenga la
+  cámara real y otra la falsa.
+- **La config se pide en cada llamada.** El script la pregunta al server, por un binding, en cada
+  `getUserMedia`. Por eso `set_media` rige sin recargar.
+- **Lo real va en un context propio**, con el permiso concedido solo ahí. Aparece en `list_tabs` como
+  `device=desktop+real:camera`. Las demás tabs del mismo motor siguen sin poder abrir la cámara del
+  dueño: una tab de chrome sin `media` que la pide recibe `NotAllowedError`. Una tab real y otra
+  falsa conviven en el mismo Chrome.
+- **Un tipo pedido que falla tumba la llamada entera**, como en el browser: con
+  `camera:"denied"`, `getUserMedia({video, audio})` da `NotAllowedError` aunque el micrófono sea
+  falso. `denied` gana a `none`.
+- **No se le puede cambiar `real` a una tab abierta**: `set_media` sí cambia entre `none`, `fake`
+  y `denied`, pero `real` vive en otro context. Para eso, abrí otra tab.
+
+**`media_devices`** es lo primero que hay que mirar cuando algo de medios no anda:
+- **Del equipo:** cada `/dev/video*`, con su nombre, si este usuario la puede abrir, sus formatos
+  (`ffmpeg -list_formats`: la del dueño da MJPEG y YUYV hasta 1280×720; `/dev/video1` es el nodo de
+  metadatos) y **qué proceso la tiene abierta**. También los micrófonos que da `pactl`.
+- **De la página:** `enumerateDevices`, los permisos y el estado del shim (llamadas, cuadros,
+  errores, últimos constraints).
+- **`probe`:** abre una captura corta por tipo con el `getUserMedia` de la página, mide si los
+  píxeles cambian entre dos lecturas o el nivel de audio (RMS y dBFS), y **la suelta**. Úsalo con la
+  cámara real en vez de dejarla abierta: es del dueño.
+
+Hace falta un **contexto seguro**: en `about:blank` o en `http://` fuera de localhost no hay
+`navigator.mediaDevices`, igual que en un browser real. Navegá primero.
+
+**Límites que conviene saber:**
+- **WebKit headless no muestra un `MediaStream` en un `<video>`.** La pista falsa nace `live`,
+  `getUserMedia` y WebRTC andan (el loopback codifica H.264), pero el `<video>` se queda sin
+  cuadros. Si el `srcObject` es un `canvas.captureStream()` puesto en el DOM, **la página se cae**.
+  Es del WPE de Playwright, no del shim: pasa igual sin webprobe. Las vistas previas de cámara se
+  prueban en chromium, chrome o firefox.
+- **Las popups** (`window.open`) no heredan los medios de la tab.
+- El `video_file` viaja entero a la página (tope de 64 MB) y tiene que ser un formato que ese motor
+  reproduzca.
+
+### Sesiones: relanzar un motor borra el `sessionStorage`
+
+`set_mode(headed=…)`, `set_mode(gpu_tier=…)`, `close_browser` y el reaper relanzan o cierran
+motores. Al volver, las tabs conservan su motor, device, clase y medios, y el context restaura
+**cookies y localStorage**. El **`sessionStorage` no se restaura**: Playwright no lo guarda en el
+`storage_state`, y las tabs vuelven en blanco.
+
+Un SPA que guarda el token en `sessionStorage` pierde la sesión. **Avisá al usuario antes** de
+cambiar `headed` o `gpu_tier` en medio de un flujo con login. La respuesta de `set_mode` y de
+`close_browser` lista qué tabs lo perdieron (`⚠ t3 perdió su sessionStorage (4 claves de …)`).
 
 ## Responsive: emular un celular (`device`)
 
@@ -426,8 +550,11 @@ que las mediciones arranquen en SwiftShader sin que nadie lo note.
 
 ## Requisitos
 
-- **venv del repo** (`~/Mrgenkko Skills/.venv`) con `playwright==1.49.0`.
-- **Motores de Playwright** en `~/.cache/ms-playwright/`: `chromium`, `firefox`, `webkit` (los baja el instalador).
+- **venv del repo** (`~/Mrgenkko Skills/.venv`) con `playwright==1.65.2` (antes 1.49.0).
+- **Motores de Playwright** en `~/.cache/ms-playwright/`: `chromium-1255`, `firefox-1572`, `webkit-2388` (los baja el instalador).
+- **Google Chrome** en `/usr/bin/google-chrome` para `browser="chrome"`. No lo baja el instalador:
+  es el del sistema y se actualiza con apt.
+- **ffmpeg** (opcional) para que `media_devices` liste los formatos de cada cámara.
 - **Librerías del SO** (vía `sudo`): chromium/firefox suelen traerlas; **WebKit casi siempre las
   necesita** (`libwoff1`, `libgstreamer*`, `libavif`, `libenchant`, `libsecret`, `libmanette`).
   Instalalas una vez con `sudo "<venv>/bin/playwright" install-deps webkit` (o `install-deps` para
@@ -451,6 +578,8 @@ servers/webprobe/fix-webkit-libs-ubuntu26.sh   # sin sudo, no toca el sistema
 ```
 
 Reejecutalo después de cada `playwright install webkit`, que borra el bundle y se lleva las libs.
+El de 1.65 (`webkit-2388`) solo echa de menos `libevent-2.1.so.7` y `libmanette-0.2.so.0`, que el
+script también trae. `install.sh` lo corre solo en 26.04.
 
 **2. El snap de VSCode rompe el proceso de red.** VSCode está instalado como snap y exporta
 `GIO_MODULE_DIR` apuntando a los módulos GIO del snap, linkeados contra la glibc de core20.
@@ -469,8 +598,10 @@ nuevas salen sanas. Solo importa si registrás una config a mano.
 
 ```bash
 bash "/home/melquiades/Mrgenkko Skills/servers/webprobe/install.sh"
-# → pip install playwright==1.49.0 en el venv del repo
-# → playwright install chromium firefox webkit (los 3 motores, en ~/.cache/ms-playwright)
+# → playwright==1.65.2 en el venv del repo (con uv: el venv no trae pip)
+# → playwright install chromium firefox webkit (en ~/.cache/ms-playwright, sin GC: los MCP
+#   viejos que sigan vivos no pierden sus motores hasta reconectar)
+# → en Ubuntu 26.04, el fix de las libs de WebKit
 # → playwright install-deps (libs del SO; requiere sudo — si no hay, avisa el comando para webkit)
 # → copia server.py a ~/.claude/mcp-servers/webprobe/
 
@@ -481,6 +612,11 @@ bash "/home/melquiades/Mrgenkko Skills/servers/webprobe/fix-webkit-libs-ubuntu26
 > El MCP es de vida larga: editar `server.py` **no** recarga el proceso vivo. Tras actualizar
 > (p. ej. al multi-browser v0.5.2), **recargá la ventana de VSCode** para que las instancias ya
 > registradas tomen el server nuevo. `status()` muestra la versión para detectar si quedó stale.
+>
+> **Subir Playwright exige reconectar todas las sesiones.** El cliente Python ya cargado en un MCP
+> vivo es de la versión vieja, pero el driver que lanza la próxima vez que arranque es el nuevo. Por
+> eso un webprobe que no se reconectó falla en cuanto cierra y vuelve a abrir su navegador. Después
+> de `install.sh`: `/mcp` → reconectar webprobe (o recargar la ventana) en cada sesión abierta.
 
 ## Registrar en un proyecto
 
