@@ -106,7 +106,7 @@ class Comando(unittest.TestCase):
 
     def test_por_defecto_astra_en_high(self):
         cmd = mod.armar_comando("codex", "/tmp/x")
-        self.assertEqual(cmd[cmd.index("-m") + 1], "gpt-6-astra")
+        self.assertEqual(cmd[cmd.index("-m") + 1], "gpt-6.3-astra")
         self.assertIn("model_reasoning_effort=high", cmd)
 
     def test_modelo_y_esfuerzo(self):

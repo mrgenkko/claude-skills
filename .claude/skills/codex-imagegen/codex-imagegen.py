@@ -40,7 +40,7 @@ SUFIJO_PROMPT = ".prompt.txt"
 
 # Explícitos a propósito: con --ignore-user-config Codex no lee el `model` del
 # config.toml del usuario y caería en su default. Pedido del usuario: astra en high.
-MODELO_DEFAULT = "gpt-6-astra"
+MODELO_DEFAULT = "gpt-6.3-astra"
 ESFUERZO_DEFAULT = "high"
 
 # Dónde instalan Codex las extensiones de VSCode y sus forks. El binario no

@@ -155,5 +155,5 @@ Lo que costó descubrir:
 - **Las sesiones de `exec` no entran en `session_index.jsonl`**, el índice del historial.
 - **`-i <FILE>...` es variádico.** `codex exec -i ref.png "prompt"` se come el prompt como otra imagen y corta con `No prompt provided via stdin`. El prompt va por stdin.
 - **`image_gen` recibe tres cosas:** `prompt`, cuántas de las imágenes adjuntas incluir (`num_last_images_to_include`) y `transparent_background`. Calidad, tamaño y máscaras son del modo API, no del integrado.
-- **`--ignore-user-config`** evita arrancar los MCPs globales (focusyn) y la memoria en cada imagen; la auth se sigue leyendo de `CODEX_HOME`. Tampoco lee el `model` del config: el script fija `gpt-6-astra` en `high`.
+- **`--ignore-user-config`** evita arrancar los MCPs globales (focusyn) y la memoria en cada imagen; la auth se sigue leyendo de `CODEX_HOME`. Tampoco lee el `model` del config: el script fija `gpt-6.3-astra` en `high`.
 - Correr en un directorio temporal vacío, para que no cargue el `AGENTS.md` del proyecto.

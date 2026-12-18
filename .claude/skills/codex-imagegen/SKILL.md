@@ -44,7 +44,7 @@ EOF
 | `-n, --count` | 1 | variantes: una corrida por variante, en serie → `x-1.png`, `x-2.png`… |
 | `--rewrite` | apagado | deja que Codex reescriba y amplíe el prompt (ver abajo) |
 | `--transparent` | apagado | fondo transparente real (PNG con alfa) |
-| `--model` | `gpt-6-astra` | modelo de Codex que hace la llamada a `image_gen` |
+| `--model` | `gpt-6.3-astra` | modelo de Codex que hace la llamada a `image_gen` |
 | `--effort` | `high` | razonamiento de ese modelo: `low`…`ultra` |
 | `--timeout` | 300 | segundos por imagen |
 | `--codex` | auto | binario de Codex (también `$CODEX_BIN`) |
@@ -104,7 +104,7 @@ Por defecto el prompt llega crudo. Si el agente de Codex lo altera igual, el scr
 
 ## Qué hace por dentro
 
-`codex exec --json --ignore-user-config --sandbox read-only -m gpt-6-astra -c model_reasoning_effort=high`, en un directorio temporal vacío y con el prompt por **stdin**: `-i <FILE>...` es variádico y se comería un prompt posicional como si fuera otra imagen.
+`codex exec --json --ignore-user-config --sandbox read-only -m gpt-6.3-astra -c model_reasoning_effort=high`, en un directorio temporal vacío y con el prompt por **stdin**: `-i <FILE>...` es variádico y se comería un prompt posicional como si fuera otra imagen.
 
 - **El prompt real sale del registro de sesión.** El stream `--json` no trae la llamada a `image_gen`. El registro (`~/.codex/sessions/…/rollout-*-<thread_id>.jsonl`) sí: `revisedPrompt` y `savedPath`. El script los lee y **borra el registro**, que repite la imagen en base64 (~1–1,6 MB). Por eso no usa `--ephemeral`.
 - `--ignore-user-config`: no arranca los MCPs ni la memoria del `~/.codex/config.toml` del usuario en cada imagen. La sesión (`auth.json`) se sigue leyendo. Como tampoco lee su `model`, el modelo y el esfuerzo van explícitos.
