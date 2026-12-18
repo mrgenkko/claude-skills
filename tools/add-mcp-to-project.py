@@ -175,6 +175,12 @@ LAUNCHER = os.path.join(SKILLS_DIR, "tools", "mcp-launch.py")
 # espacios y SIN argumentos. Codex solo acepta un string en http_headers_helper y
 # no documenta si lo pasa por un shell; así funciona de cualquier forma.
 HEADER_HELPERS_DIR = os.path.join(MCP_SERVERS_DIR, "_launch")
+# MCP remotos (Streamable HTTP): tipo → (campo con la credencial, ¿obligatorio?).
+# cloudflare sin api_token queda para OAuth, que el cliente negocia con el server.
+REMOTOS = {"focusyn": ("agent_key", True), "cloudflare": ("api_token", False)}
+URL_REMOTA = {"cloudflare": "https://mcp.cloudflare.com/mcp"}
+# Tipos nacidos con el llavero: sin entradas viejas que sostener, el texto plano es un error.
+SOLO_LLAVERO = {"cloudflare"}
 # Variables que el lanzador necesita para hablar con el Secret Service. Codex
 # filtra el entorno de sus MCP (por eso existe env_vars): hay que pedirlas.
 LAUNCHER_ENV_VARS = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
@@ -241,10 +247,40 @@ def header_helpers_pedidos(servers_config: list, nombres) -> dict:
     """ruta → contenido de los helpers que necesitan los MCPs `nombres`."""
     nombres, pedidos = set(nombres), {}
     for e in servers_config:
-        if e.get("name") in nombres and e.get("type") == "focusyn" and secret_refs.is_ref(e.get("agent_key")):
-            header, _ = secret_refs.destino("focusyn", "agent_key")
-            pedidos[ruta_header_helper(e["name"])] = contenido_header_helper(e["name"], header, e["agent_key"])
+        kind = e.get("type")
+        if e.get("name") not in nombres or kind not in REMOTOS:
+            continue
+        campo = REMOTOS[kind][0]
+        if secret_refs.is_ref(e.get(campo)):
+            header, _ = secret_refs.destino(kind, campo)
+            valor = secret_refs.prefijo_header(kind, campo) + e[campo]
+            pedidos[ruta_header_helper(e["name"])] = contenido_header_helper(e["name"], header, valor)
     return pedidos
+
+
+def entrada_remota(entry: dict) -> dict:
+    """Forma Claude de un MCP remoto: la credencial va en un header, por helper si está en el llavero."""
+    kind, name = entry["type"], entry["name"]
+    campo, requerido = REMOTOS[kind]
+    url = entry.get("url") or URL_REMOTA.get(kind)
+    valor = entry.get(campo)
+    if not url or (requerido and not valor):
+        print(f"ERROR: {name}: falta `{campo if url else 'url'}` en mcps.json.")
+        sys.exit(1)
+    if valor and not secret_refs.is_ref(valor) and kind in SOLO_LLAVERO:
+        print(f"ERROR: {name}.{campo} está en texto plano en mcps.json: pasalo al llavero con "
+              f"`mcp-secrets.py migrate` (o `set {secret_refs.default_id(name, campo)}`).")
+        sys.exit(1)
+    cfg = {"type": "http", "url": url}
+    if secret_refs.is_ref(valor):
+        # Claude Code corre el helper en cada conexión y usa los headers que imprime.
+        cfg["headersHelper"] = ruta_header_helper(name)
+    elif valor:
+        header, _ = secret_refs.destino(kind, campo)
+        cfg["headers"] = {header: secret_refs.prefijo_header(kind, campo) + valor}
+    if entry.get("timeout_ms"):
+        cfg["timeout"] = entry["timeout_ms"]
+    return cfg
 
 
 def helpers_desactualizados(pedidos: dict) -> dict:
@@ -438,20 +474,10 @@ def build_mcp_servers(servers_config: list) -> dict:
             if entry.get("allow_write"):
                 args.append("--allow-write")
 
-        elif kind == "focusyn":
-            # MCP remoto Streamable HTTP del gateway (/mcp, in-process). Reemplaza al
-            # wrapper stdio legacy. Auth por header X-Agent-Key (key del agente de máquina).
-            # El registro canónico de focusyn es user-scope GLOBAL (mcpServers top-level
-            # de ~/.claude.json, disponible en todos los proyectos); este branch sirve
-            # para overrides per-proyecto (local scope, que prevalece sobre el global).
-            result[name] = {"type": "http", "url": entry["url"]}
-            if secret_refs.is_ref(entry["agent_key"]):
-                # Claude Code corre el helper en cada conexión y usa los headers que imprime.
-                result[name]["headersHelper"] = ruta_header_helper(name)
-            else:
-                result[name]["headers"] = {"X-Agent-Key": entry["agent_key"]}
-            if entry.get("timeout_ms"):
-                result[name]["timeout"] = entry["timeout_ms"]
+        elif kind in REMOTOS:
+            # focusyn se registra canónicamente en user-scope GLOBAL; por proyecto es
+            # un override (local scope, que prevalece sobre el global).
+            result[name] = entrada_remota(entry)
             continue
 
         elif kind == "webprobe":

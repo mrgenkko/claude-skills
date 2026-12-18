@@ -63,6 +63,11 @@
       "agent_key": "keyring:focusyn/agent_key"
     },
     {
+      "name": "cloudflare-mi-cuenta",
+      "type": "cloudflare",
+      "api_token": "keyring:cloudflare-mi-cuenta/api_token"
+    },
+    {
       "name": "webprobe",
       "type": "webprobe",
       "browser": "chromium",

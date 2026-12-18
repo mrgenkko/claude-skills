@@ -2,7 +2,7 @@
 
 Repositorio de herramientas, guías y servidores MCP para Claude Code, orientado a mejorar la experiencia de trabajo en la extensión VSCode.
 
-Incluye servidores MCP para conectar Claude a bases de datos PostgreSQL, proyectos de Google Cloud, servidores SSH, el vault vía focusyn, LottieFiles Creator y Blender, junto con scripts y guías para registrarlos en cada proyecto de trabajo.
+Incluye servidores MCP para conectar Claude a bases de datos PostgreSQL, proyectos de Google Cloud, servidores SSH, el vault vía focusyn, Cloudflare, LottieFiles Creator y Blender, junto con scripts y guías para registrarlos en cada proyecto de trabajo.
 
 **Cuándo ejecutar `add-mcp-to-project.py`:**  
 Una vez por proyecto de VSCode que quieras que tenga acceso a los MCPs. No hace falta repetirlo a menos que cambies credenciales (usa `--update`) o agregues un proyecto nuevo. Los proyectos que no lo tengan registrado simplemente no verán los MCPs.
@@ -46,6 +46,7 @@ Mrgenkko Skills/
     ├── cursor.md                ← MCP global en Cursor (~/.cursor/mcp.json)
     ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
     ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
+    ├── mcp-cloudflare.md        ← API de Cloudflare: oficial remoto, token de solo lectura
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
     └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
         mcp-ssh.md · mcp-webprobe.md
@@ -237,6 +238,14 @@ Ver `guides/mcp-focusyn.md`.
 | `delete_note`    | Elimina un doc (requiere `id` en frontmatter + indexado)          |
 | `add_attachment` | Sube un binario al NAS vía gateway y retorna `markdown_ref` (proxy estable) |
 | `delete_attachment` | Borra un binario suelto del NAS por `file_id` (idempotente; cascade de un doc = `delete_note`) |
+
+### cloudflare (oficial remoto — `https://mcp.cloudflare.com/mcp`)
+
+El MCP de Cloudflare para toda su API (DNS, analítica GraphQL, SSL, WAF, Workers…) en *Code Mode*:
+`search` y `execute`, más `dns_records`, `workers_diagram`, `d1_studio`, `docs` y `whoami`. No hay server propio: `add-mcp-to-project.py` lo registra
+como `http` con un helper que lee el token del llavero y manda `Authorization: Bearer …`.
+`execute` acepta cualquier método, así que el token es **de solo lectura**: ese es el gate.
+Una instancia por cuenta (`cloudflare-<cuenta>`). Ver `guides/mcp-cloudflare.md`.
 
 ### lottiefiles-creator (npm oficial)
 

@@ -78,6 +78,7 @@ SECRETOS = {
     "modal-a.token_id": "VALOR-ak",
     "modal-a.token_secret": "VALOR-as",
     "focusyn.agent_key": "VALOR-agent",
+    "cloudflare-a.api_token": "VALOR-cf",
 }
 
 
@@ -92,6 +93,7 @@ def secrets_demo():
         {"name": "modal-a", "type": "modal", "workspace": "w", "token_id": "VALOR-ak",
          "token_secret": "VALOR-as"},
         {"name": "focusyn", "type": "focusyn", "url": "https://x/mcp", "agent_key": "VALOR-agent"},
+        {"name": "cloudflare-a", "type": "cloudflare", "api_token": "VALOR-cf"},
         {"name": "webprobe", "type": "webprobe"},
     ]}
 
@@ -143,7 +145,7 @@ class TestMigrate(Base):
         self.assertEqual(store.datos, {})
         self.assertFalse(os.path.exists(self.path + ".bak"))
         self.assertIn("keyring:postgres-a/password", salida)
-        self.assertIn("7 clave(s)", salida)
+        self.assertIn("8 clave(s)", salida)
 
     def test_migra_todo_a_referencias_una_por_instancia(self):
         store = LlaveroFalso()
@@ -339,7 +341,7 @@ class TestSetDeleteList(Base):
         rc, salida = self.correr("list", store=store)
         self.assertEqual(rc, 0)
         self.assertIn("vieja/clave   (huérfana", salida)
-        self.assertIn("8 clave(s)", salida)
+        self.assertIn("9 clave(s)", salida)
 
     def test_list_sin_soporte_deriva_a_check(self):
         rc, salida = self.correr("list", store=LlaveroFalso(ids_soportado=False))

@@ -45,6 +45,7 @@ Skills/
     ├── cursor.md                ← MCP global en Cursor (~/.cursor/mcp.json)
     ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
     ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
+    ├── mcp-cloudflare.md        ← API de Cloudflare: oficial remoto, token de solo lectura
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
     └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
         mcp-ssh.md · mcp-webprobe.md
@@ -62,6 +63,7 @@ Completar con los MCPs propios. Ejemplo de estructura:
 | `postgres-bd-2`     | Python custom | DB: mi_otra_base           |
 | `ssh-servidor-01`   | Python custom | 192.168.1.100              |
 | `focusyn`               | HTTP remoto   | Vault vía gateway (reads + writes auditados) |
+| `cloudflare-*`          | HTTP remoto (oficial) | API de Cloudflare (DNS, analítica, SSL, WAF…) con token de solo lectura en el llavero |
 | `lottiefiles-creator`   | npm oficial   | Creator + `~/.claude/mcp-servers/lottie/` |
 | `gh-*`                  | Python custom | GitHub CLI multi-account (token por org): despliegues/Actions/PRs (lectura) + merge/release (escritura gated) |
 | `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check + cámara y micrófono por pestaña (falsos, reales, negados) en chromium/firefox/webkit/chrome |

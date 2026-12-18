@@ -54,6 +54,7 @@ SECRETS_COMPLETO = [
     {"name": "gh-demo", "type": "gh", "owner": "o", "token": "ghp_desde_secrets"},
     {"name": "webprobe", "type": "webprobe"},
     {"name": "focusyn", "type": "focusyn", "url": "https://x/mcp", "agent_key": "k"},
+    {"name": "cloudflare-demo", "type": "cloudflare"},
 ]
 
 # Entorno sucio: snap de VSCode + secretos sueltos, como el de una terminal real.
@@ -418,6 +419,7 @@ SECRETS_CON_LLAVERO = [
     {"name": "modal-demo", "type": "modal", "workspace": "w",
      "token_id": "keyring:modal-demo/token_id", "token_secret": "keyring:modal-demo/token_secret"},
     {"name": "focusyn", "type": "focusyn", "url": "https://x/mcp", "agent_key": "keyring:focusyn/agent_key"},
+    {"name": "cloudflare-demo", "type": "cloudflare", "api_token": "keyring:cloudflare-demo/api_token"},
     {"name": "webprobe", "type": "webprobe"},
 ]
 
@@ -462,9 +464,15 @@ class TestRegistroConLlavero(unittest.TestCase):
         self.assertNotIn("headers", cfg)
         helper = cfg["headersHelper"]
         self.assertNotIn(" ", helper, "Codex no documenta si parte el string: ruta sola y sin espacios")
-        self.assertEqual(list(self.pedidos), [helper])
+        self.assertEqual(sorted(self.pedidos), sorted([helper, self.servers["cloudflare-demo"]["headersHelper"]]))
         contenido = self.pedidos[helper]
         self.assertIn("X-Agent-Key=keyring:focusyn/agent_key", contenido)
+
+    def test_cloudflare_lleva_el_esquema_en_el_helper(self):
+        cfg = self.servers["cloudflare-demo"]
+        self.assertEqual(cfg["url"], mod.URL_REMOTA["cloudflare"])
+        self.assertNotIn("headers", cfg)
+        self.assertIn("Authorization=Bearer keyring:cloudflare-demo/api_token", self.pedidos[cfg["headersHelper"]])
 
     def test_codex_traduce_helper_y_pide_el_bus_de_sesion(self):
         http = mod.to_codex_server(self.servers["focusyn"])
@@ -491,6 +499,7 @@ class TestRegistroConLlavero(unittest.TestCase):
         self.assertNotIn("--password=", texto)
         self.assertNotIn('"GH_TOKEN": "', texto)
         self.assertNotIn("X-Agent-Key\": \"", texto)
+        self.assertNotIn("Authorization\": \"", texto)
 
     def test_todo_tipo_con_credenciales_esta_cubierto(self):
         """Un tipo nuevo en SECRET_FIELDS sin su caso acá no tendría el test de arriba."""
@@ -532,6 +541,44 @@ class TestRegistroConLlavero(unittest.TestCase):
             heredado = subprocess.run([helper], capture_output=True, text=True, env={
                 "PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": "/x", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/y"})
             self.assertEqual(heredado.stdout, "/x|unix:path=/y")
+
+
+class TestRemotos(unittest.TestCase):
+    def test_cloudflare_en_texto_plano_no_se_registra(self):
+        """Tipo nacido con el llavero: el token nunca puede terminar en ~/.claude.json."""
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+            mod.build_mcp_servers([{"name": "cf", "type": "cloudflare", "api_token": "cf_plano"}])
+        self.assertIn("mcp-secrets.py migrate", out.getvalue())
+        self.assertNotIn("cf_plano", out.getvalue())
+
+    def test_cloudflare_sin_token_queda_para_oauth(self):
+        entrada = [{"name": "cf", "type": "cloudflare"}]
+        self.assertEqual(mod.build_mcp_servers(entrada)["cf"], {"type": "http", "url": mod.URL_REMOTA["cloudflare"]})
+        self.assertEqual(mod.header_helpers_pedidos(entrada, ["cf"]), {})
+
+    def test_focusyn_sin_agent_key_no_se_registra(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+            mod.build_mcp_servers([{"name": "f", "type": "focusyn", "url": "https://x/mcp"}])
+        self.assertIn("agent_key", out.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "el helper de POSIX es un script de sh")
+    def test_el_esquema_llega_como_un_solo_argumento(self):
+        """'Bearer keyring:…' lleva un espacio: el shell del helper no puede partirlo."""
+        with tempfile.TemporaryDirectory() as d:
+            lanzador = os.path.join(d, "lanzador")
+            with open(lanzador, "w") as f:
+                f.write('printf "%s\\n" "$@"\n')
+            with mock.patch.object(mod, "venv_python", return_value="/bin/sh"), \
+                    mock.patch.object(mod, "LAUNCHER", lanzador), \
+                    mock.patch.object(mod, "HEADER_HELPERS_DIR", d):
+                pedidos = mod.header_helpers_pedidos(
+                    [{"name": "cf", "type": "cloudflare", "api_token": "keyring:cf/api_token"}], ["cf"])
+            (helper, contenido), = pedidos.items()
+            with open(helper, "w") as f:
+                f.write(contenido)
+            os.chmod(helper, 0o700)
+            salida = subprocess.run([helper], capture_output=True, text=True).stdout
+        self.assertEqual(salida.splitlines(), ["headers", "Authorization=Bearer keyring:cf/api_token"])
 
 
 class TestSweep(unittest.TestCase):

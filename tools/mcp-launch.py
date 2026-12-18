@@ -10,9 +10,9 @@ Modo stdio (servers locales), lo que registra add-mcp-to-project.py:
     hablando con el mismo proceso— y un cmdline limpio, sin ids ni valores.
 
 Modo headers (MCP remotos: headersHelper de Claude Code, http_headers_helper de Codex):
-    mcp-launch.py headers [--timeout S] HEADER=keyring:<id> [...]
+    mcp-launch.py headers [--timeout S] HEADER=[esquema ]keyring:<id> [...]
 
-    Imprime {"HEADER": "<valor>"} en stdout y nada más.
+    Imprime {"HEADER": "<esquema><valor>"} en stdout y nada más; el llavero guarda solo la clave.
 
 Si una clave no se puede leer, sale con exit 1 y un motivo en stderr. Nunca hay
 respaldo en texto plano. Ver pendientes/llavero-fase0.md (por qué el timeout y el
@@ -124,11 +124,13 @@ def resolver(pares, leer, timeout):
     return resultado
 
 
-def _par(spec):
-    nombre, sep, ref = spec.partition("=")
-    if not sep or not nombre or not refs.is_ref(ref) or not refs.ref_id(ref):
+def _par(spec, con_esquema=False):
+    nombre, sep, valor = spec.partition("=")
+    i = valor.find(refs.PREFIX)
+    esquema, ref = (valor[:i], valor[i:]) if i > 0 else ("", valor)
+    if not sep or not nombre or not refs.is_ref(ref) or not refs.ref_id(ref) or (esquema and not con_esquema):
         raise Uso(f"se esperaba NOMBRE=keyring:<id>, llegó: {spec!r}")
-    return nombre, ref
+    return nombre, ref, esquema
 
 
 def parsear(argv):
@@ -156,7 +158,7 @@ def parsear(argv):
             pares.append(_par(args[i + 1]))
             i += 2
         else:
-            pares.append(_par(a))
+            pares.append(_par(a, con_esquema=True))
             i += 1
     if modo == "stdio" and not resto:
         raise Uso("falta `-- <server.py> [args...]`")
@@ -181,7 +183,7 @@ def main(argv=None, leer=leer_llavero, exec_fn=lanzar, out=None):
     out = out or sys.stdout
     try:
         modo, timeout, pares, resto = parsear(argv)
-        valores = resolver(pares, leer, timeout)
+        valores = resolver([(n, r) for n, r, _ in pares], leer, timeout)
     except Uso as exc:
         print(f"mcp-launch: {exc}\n\n{__doc__.strip().split(chr(10) + chr(10))[1]}", file=sys.stderr)
         return 2
@@ -189,7 +191,7 @@ def main(argv=None, leer=leer_llavero, exec_fn=lanzar, out=None):
         print(f"mcp-launch: {exc}", file=sys.stderr)
         return 1
     if modo == "headers":
-        out.write(json.dumps(valores))
+        out.write(json.dumps({n: esquema + valores[n] for n, _, esquema in pares}))
         out.flush()
         return 0
     return exec_fn(resto, valores)

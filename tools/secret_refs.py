@@ -23,8 +23,8 @@ PREFIX = "keyring:"
 # Campos de mcps.json que son credenciales, por tipo de MCP, y cómo le llegan
 # al server: (variable de entorno, flag legacy en texto plano o None). Es la única
 # tabla: el registro (add-mcp-to-project.py) y la comparación del --sweep salen de
-# acá. focusyn es remoto: su "variable" es el nombre del header. gcloud.key_file
-# NO está: es una ruta a un archivo, y gcloud necesita el archivo.
+# acá. focusyn y cloudflare son remotos: su "variable" es el nombre del header.
+# gcloud.key_file NO está: es una ruta a un archivo, y gcloud necesita el archivo.
 SECRET_FIELDS = {
     "postgres": {"password": ("MCP_PASSWORD", "--password")},
     "redis": {"password": ("MCP_PASSWORD", "--password")},
@@ -33,7 +33,10 @@ SECRET_FIELDS = {
     "gh": {"token": ("GH_TOKEN", None)},
     "modal": {"token_id": ("MODAL_TOKEN_ID", None), "token_secret": ("MODAL_TOKEN_SECRET", None)},
     "focusyn": {"agent_key": ("X-Agent-Key", None)},
+    "cloudflare": {"api_token": ("Authorization", None)},
 }
+# Esquema que va delante del valor en el header: el llavero guarda la clave sola.
+PREFIJO_HEADER = {"cloudflare": {"api_token": "Bearer "}}
 
 
 def is_ref(value) -> bool:
@@ -60,6 +63,10 @@ def secret_fields(entry: dict) -> tuple:
 def destino(kind: str, campo: str) -> tuple:
     """(variable o header, flag legacy o None) de un campo secreto."""
     return SECRET_FIELDS[kind][campo]
+
+
+def prefijo_header(kind: str, campo: str) -> str:
+    return PREFIJO_HEADER.get(kind, {}).get(campo, "")
 
 
 def explain(exc: BaseException, rid: str) -> str:

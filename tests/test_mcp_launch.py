@@ -27,7 +27,8 @@ spec = importlib.util.spec_from_file_location("mcp_launch", os.path.join(TOOLS, 
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
-VALORES = {"gh/token": "VALOR-gh", "modal/id": "VALOR-ak", "focusyn/agent_key": "VALOR-agent"}
+VALORES = {"gh/token": "VALOR-gh", "modal/id": "VALOR-ak", "focusyn/agent_key": "VALOR-agent",
+           "cf/token": "VALOR-cf"}
 
 
 class KeyringLocked(Exception):
@@ -181,6 +182,17 @@ class TestHeaders(Base):
         rc, out, _, ex = self.correr("headers", "X-Agent-Key=keyring:focusyn/agent_key")
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(out), {"X-Agent-Key": "VALOR-agent"})
+        self.assertEqual(ex, {})
+
+    def test_el_esquema_va_delante_del_valor(self):
+        rc, out, _, _ = self.correr("headers", "Authorization=Bearer keyring:cf/token",
+                                    "X-Agent-Key=keyring:focusyn/agent_key")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out), {"Authorization": "Bearer VALOR-cf", "X-Agent-Key": "VALOR-agent"})
+
+    def test_el_esquema_no_vale_en_stdio(self):
+        rc, _, _, ex = self.correr("--secret", "X=Bearer keyring:cf/token", "--", "s.py")
+        self.assertEqual(rc, 2)
         self.assertEqual(ex, {})
 
     def test_falla_sin_imprimir_nada_en_stdout(self):

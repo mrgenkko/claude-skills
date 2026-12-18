@@ -28,10 +28,12 @@ mcps.json  ──(solo "keyring:<id>")──►  add-mcp-to-project.py
 - **MCP locales (stdio):** `tools/mcp-launch.py` lee las claves, las pone en el entorno y se
   reemplaza a sí mismo por el server (`execv`: mismo PID). En `ps` solo queda `python server.py`,
   sin claves ni ids.
-- **MCP remotos (focusyn):** Claude Code (`headersHelper`) y Codex (`http_headers_helper`) corren
+- **MCP remotos (focusyn, cloudflare):** Claude Code (`headersHelper`) y Codex (`http_headers_helper`) corren
   `~/.claude/mcp-servers/_launch/headers-<nombre>` en cada conexión. Ese ejecutable imprime los
   headers y contiene solo ids, nunca valores. Su ruta no tiene espacios ni argumentos a propósito,
-  porque Codex no documenta si pasa ese string por un shell.
+  porque Codex no documenta si pasa ese string por un shell. Si el header lleva esquema
+  (`Authorization: Bearer …`), el llavero guarda solo la clave y el esquema lo agrega el lanzador
+  (`secret_refs.PREFIJO_HEADER`).
 
 Cada server lee su variable:
 
@@ -42,6 +44,7 @@ Cada server lee su variable:
 | gh | `token` | `GH_TOKEN` |
 | modal | `token_id`, `token_secret` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` |
 | focusyn | `agent_key` | header `X-Agent-Key` |
+| cloudflare | `api_token` | header `Authorization: Bearer <token>` |
 
 gcloud no figura en la tabla: `key_file` es la **ruta** a un JSON de service account, y gcloud
 necesita el archivo. Esos JSON viven en `~/keys/`, con permisos `700` en la carpeta y `600` en los
