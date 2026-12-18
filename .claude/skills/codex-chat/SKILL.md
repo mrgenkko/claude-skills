@@ -1,6 +1,6 @@
 ---
 name: codex-chat
-description: Conversa con los modelos de ChatGPT (toda la familia GPT-6: 6.1 Sol, Astra, Sol, Luna; y las 5.6) y delega en el agente de Codex a través del MCP `codex`, con la sesión de ChatGPT del usuario. Conversaciones con memoria (thread_id), salida JSON con schema, búsqueda web, imágenes adjuntas, code review y un agente que lee —y con permiso edita— un repo. Úsala cuando el usuario pida "preguntale a GPT/ChatGPT/Codex", una segunda opinión de otro modelo, probar o comparar modelos de OpenAI (es el camino por defecto, no la API key), un review de Codex, o delegar en Codex una investigación acotada. Uso: /codex-chat <pedido> [--model slug] [--effort nivel] [--cwd ruta]
+description: Conversa con los modelos de ChatGPT (familia GPT-6: 6.3 y 6.2 Astra, 6.2 y 6.1 Sol, 6.1 Terra, Luna y anteriores; y las 5.6) y delega en el agente de Codex a través del MCP `codex`, con la sesión de ChatGPT del usuario. Conversaciones con memoria (thread_id), salida JSON con schema, búsqueda web, imágenes adjuntas, code review y un agente que lee —y con permiso edita— un repo. Úsala cuando el usuario pida "preguntale a GPT/ChatGPT/Codex", una segunda opinión de otro modelo, probar o comparar modelos de OpenAI (es el camino por defecto, no la API key), un review de Codex, o delegar en Codex una investigación acotada. Uso: /codex-chat <pedido> [--model slug] [--effort nivel] [--cwd ruta]
 argument-hint: <pedido> [--model slug] [--effort nivel] [--cwd ruta]
 allowed-tools: mcp__codex__ask, mcp__codex__reply, mcp__codex__fork, mcp__codex__review, mcp__codex__models, mcp__codex__threads, mcp__codex__forget, mcp__codex__status, Read, Bash
 ---
@@ -20,7 +20,7 @@ Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este pro
 - **Review de código:** `review` sobre los cambios sin commitear, contra una rama o de un commit.
 - **Investigación en un repo, delegada:** `ask` con `cwd` y Codex lee y corre comandos ahí, en solo lectura.
 - **Búsqueda web con otro buscador:** `search: true`.
-- **Consultar el vault desde otro modelo:** Codex usa el conector focusyn de la cuenta («buscá con find_notes…»). Para que llame las tools con criterio, un modelo de trabajo (`gpt-6.1-sol`), no Luna.
+- **Consultar el vault desde otro modelo:** Codex usa el conector focusyn de la cuenta («buscá con find_notes…»). Para que llame las tools con criterio, un modelo de trabajo (`gpt-6.2-sol`), no Luna.
 - **Probar un modelo de OpenAI:** el plan es pago; antes de gastar una API key, se prueba acá (ver «Probar modelos»).
 
 ## Cuándo no
@@ -54,18 +54,22 @@ Si las tools `mcp__codex__*` no aparecen, el MCP no está registrado en este pro
 
 ## Modelos y esfuerzo (plan pago desde el 2026-10-25)
 
-`models` es la fuente de verdad. Lo que lista hoy, y para qué:
+`models` es la fuente de verdad. Lo que listaba el 2026-12-18, y para qué:
 
 | Modelo | Contexto | Para |
 |---|---:|---|
-| `gpt-6.1-sol` | 500k | **el de trabajo**: agente, tools, código, reviews. Primera opción por defecto |
-| `gpt-6-astra` | 272k | lo más difícil: diseño, diagnóstico profundo, la segunda opinión que importa |
-| `gpt-6-sol` | 272k | la generación anterior de Sol: comparar contra 6.1 |
+| `gpt-6.2-sol` | 500k | **el de trabajo**: agente, tools, código, reviews. Primera opción por defecto; el catálogo lo da como el de uso diario |
+| `gpt-6.3-astra` | 272k | lo más difícil: diseño, diagnóstico profundo, la segunda opinión que importa. El más capaz del catálogo |
+| `gpt-6.1-terra` | 500k | entender imágenes (capturas, mockups, diagramas) y uso de computadora |
+| `gpt-6.2-astra` · `gpt-6-astra` | 272k | Astra anteriores: comparar contra 6.3 |
+| `gpt-6.1-sol` · `gpt-6-sol` | 500k · 272k | Sol anteriores: comparar contra 6.2 |
 | `gpt-6-luna` | 272k | chat rápido y barato (3–6 s). **No para agente**: en el plan free contestaba «no puedo leer» sin intentarlo en ~1 de cada 3 turnos |
-| `gpt-5.6-sol` · `gpt-5.6-terra` · `gpt-5.6-luna` | 272k | generación vieja; Terra fue la única que editó en todas las pruebas del plan free |
+| `gpt-5.6-luna` | 272k | generación vieja |
 
-- Sol 6.1 y Astra todavía **no tienen comportamiento observado acá**: anotá lo que veas (si edita, si alucina acciones, tiempos) y actualizá esta tabla.
-- **`effort`**: subilo para razonamiento difícil; Sol y Astra llegan hasta `ultra`, Luna hasta `max`.
+Con `all: true` aparecen ocultos `gpt-reserve`, `gpt-5.6-sol`, `gpt-5.6-terra` (la única que editó en todas las pruebas del plan free) y `codex-auto-review`, que es interno de Codex.
+
+- Los modelos 6.1 en adelante todavía **no tienen comportamiento observado acá**: anotá lo que veas (si edita, si alucina acciones, tiempos) y actualizá esta tabla.
+- **`effort`**: subilo para razonamiento difícil; Sol, Astra y Terra llegan hasta `ultra` (6.3 Astra suma `persistent`), Luna hasta `max`.
 - Podés cambiar `model` en un `reply`: otro modelo sigue la misma charla. Sirve para que Astra critique lo que respondió Sol.
 
 ## Probar modelos
@@ -97,7 +101,7 @@ Con `schema` (un JSON Schema con `additionalProperties: false` y todos los campo
 | `not supported when using Codex with a ChatGPT account` | el modelo no está en el plan: `models` y elegí otro |
 | `usage limit` | se agotó la cuota: avisá al usuario, no reintentes en bucle |
 | la sesión venció | el usuario corre `codex login` (es interactivo: no lo hagas vos) |
-| «no puedo leer» en modo agente | reintentá con `gpt-6.1-sol` o con más esfuerzo |
+| «no puedo leer» en modo agente | reintentá con `gpt-6.2-sol` o con más esfuerzo |
 | `Bloqueado: workspace-write` | el usuario decide si habilita `allow_write` en `mcps.json` |
 | `no conozco el thread` | `threads` lista los abiertos desde el MCP |
 | `[timeout]` | `timeout` más alto (máx. 3600 s) o partí la tarea |
