@@ -1,30 +1,17 @@
-"""
-Referencias a claves del llavero del SO, compartidas por mcp-secrets.py,
-add-mcp-to-project.py y (fase 2) el lanzador de los MCP.
-
-En mcps.json un campo secreto vale o un texto plano (legacy) o una referencia
-`keyring:<id>`. El valor real vive en el llavero del sistema —GNOME Keyring en
-Linux, Administrador de credenciales en Windows— bajo el servicio SERVICE y el
-usuario <id>. Ver pendientes/llavero-plan.md.
-
-Stdlib puro: `keyring` se importa recién al tocar el llavero, para que los tests
-y add-mcp-to-project.py no dependan de él.
-"""
+"""Referencias `keyring:<id>` al llavero del SO, compartidas por mcp-secrets.py,
+add-mcp-to-project.py y mcp-launch.py. Stdlib puro: `keyring` se importa al usarlo."""
 
 import os
 
 SERVICE = "mrgenkko-mcp"
-# La configuración de los MCP (nombres, hosts, gates y referencias keyring:<id>).
-# MRGENKKO_MCP_CONFIG la apunta a otro archivo.
+# MRGENKKO_MCP_CONFIG apunta a otro mcps.json.
 CONFIG_FILE = os.environ.get("MRGENKKO_MCP_CONFIG") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "mcps.json")
 PREFIX = "keyring:"
 
-# Campos de mcps.json que son credenciales, por tipo de MCP, y cómo le llegan
-# al server: (variable de entorno, flag legacy en texto plano o None). Es la única
-# tabla: el registro (add-mcp-to-project.py) y la comparación del --sweep salen de
-# acá. focusyn y cloudflare son remotos: su "variable" es el nombre del header.
-# gcloud.key_file NO está: es una ruta a un archivo, y gcloud necesita el archivo.
+# Credenciales por tipo → (variable de entorno o header de los remotos, flag legacy o None).
+# Única tabla: el registro y el --sweep salen de acá. gcloud.key_file no está: es una ruta,
+# y gcloud necesita el archivo.
 SECRET_FIELDS = {
     "postgres": {"password": ("MCP_PASSWORD", "--password")},
     "redis": {"password": ("MCP_PASSWORD", "--password")},
@@ -70,12 +57,7 @@ def prefijo_header(kind: str, campo: str) -> str:
 
 
 def explain(exc: BaseException, rid: str) -> str:
-    """Mensaje accionable para una falla del llavero. Nunca incluye valores.
-
-    Los casos salen de la fase 0 (pendientes/llavero-fase0.md): sin D-Bus keyring
-    dice «No recommended backend» —engañoso: el backend está, falta la sesión—, y
-    un desbloqueo cancelado llega como KeyringLocked.
-    """
+    """Mensaje accionable, sin valores. Sin D-Bus, keyring dice «No recommended backend» aunque el backend esté."""
     kind = type(exc).__name__
     if kind == "NoKeyringError":
         return (f"no hay llavero disponible para leer keyring:{rid}. Fuera de la sesión de "

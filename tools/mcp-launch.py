@@ -53,16 +53,8 @@ def _ruta_lock():
 
 
 def _con_lock(fn):
-    """Una lectura del llavero a la vez entre todos los lanzadores.
-
-    Con el llavero bloqueado, N MCPs arrancando juntos abrían N ventanas de
-    desbloqueo apiladas (fase 0). Serializado, sale una sola; los demás esperan y
-    leen cuando el llavero ya está abierto. Windows no pide desbloqueo: sin lock.
-
-    Si el lock no se puede tomar (p. ej. un /tmp/...lock de otro usuario cuando
-    falta XDG_RUNTIME_DIR), se lee sin él: el lock solo evita ventanas apiladas,
-    no protege nada, y no puede ser la razón de que un MCP no arranque.
-    """
+    """Una lectura del llavero a la vez: con el llavero bloqueado, N MCPs abrían N ventanas de
+    desbloqueo. Si el lock no se puede tomar se lee sin él: no puede impedir que un MCP arranque."""
     if os.name == "nt":
         return fn()
     import fcntl
@@ -77,16 +69,12 @@ def _con_lock(fn):
             pass
         return fn()
     finally:
-        os.close(fd)  # libera el flock
+        os.close(fd)
 
 
 def resolver(pares, leer, timeout):
-    """[(nombre, 'keyring:<id>')] → {nombre: valor}, o Uso/RuntimeError con el motivo.
-
-    Todo corre en un hilo con tope: con el llavero bloqueado y nadie frente a la
-    pantalla, keyring espera la ventana de desbloqueo PARA SIEMPRE (fase 0). El
-    tope cubre también la espera del lock.
-    """
+    """[(nombre, 'keyring:<id>')] → {nombre: valor}, o RuntimeError con el motivo. En un hilo con tope
+    (que cubre el lock): con el llavero bloqueado y nadie delante, keyring espera para siempre."""
     resultado, error = {}, []
 
     def trabajo():
