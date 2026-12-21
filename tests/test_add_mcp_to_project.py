@@ -55,6 +55,7 @@ SECRETS_COMPLETO = [
     {"name": "webprobe", "type": "webprobe"},
     {"name": "focusyn", "type": "focusyn", "url": "https://x/mcp", "agent_key": "k"},
     {"name": "cloudflare-demo", "type": "cloudflare"},
+    {"name": "computer-use-linux", "type": "computer-use-linux"},
 ]
 
 # Entorno sucio: snap de VSCode + secretos sueltos, como el de una terminal real.
@@ -173,9 +174,67 @@ class TestFormaDeLasEntradas(unittest.TestCase):
         self.assertNotIn("command", focusyn)
         self.assertNotIn("env", focusyn)
 
+    def test_computer_use_linux_pasa_por_el_filtro(self):
+        def entrada(**campos):
+            return mod.build_mcp_servers([{"name": "x", "type": "computer-use-linux", **campos}])["x"]
+        filtro = os.path.join(mod.MCP_SERVERS_DIR, "computer-use-linux", "server.py")
+        self.assertEqual(entrada()["args"], [filtro])
+        self.assertEqual(entrada(hide_typed_text=False, persist_portal_grants=True)["args"],
+                         [filtro, "--show-typed-text", "--persist-portal-grants"])
+        self.assertEqual(entrada(enable_shell=True, enable_repl=True), entrada())
+
     def test_tipo_desconocido_se_ignora(self):
         servers = mod.build_mcp_servers([{"name": "x", "type": "inexistente"}])
         self.assertEqual(servers, {})
+
+
+class TestSoloNombrados(unittest.TestCase):
+    """computer-use-linux maneja el equipo entero: agregarlo es siempre deliberado."""
+
+    def correr(self, *extra, ya=None):
+        """Corre main() en un proyecto temporal → (MCPs de Claude, TOML de Codex, salida)."""
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            destino, out = os.path.join(d, "claude.json"), io.StringIO()
+            mod.write_json_atomic(destino, {"projects": {d: {"mcpServers": ya or {}}}})
+            with mock.patch.multiple(mod, CLAUDE_JSON=destino, CODEX_HOME=os.path.join(d, "codex"),
+                                     HEADER_HELPERS_DIR=os.path.join(d, "_l"),
+                                     load_secrets=lambda: {"mcp_servers": SECRETS_COMPLETO}), \
+                    mock.patch.object(sys, "argv", ["x", d, *extra]), contextlib.redirect_stdout(out):
+                try:
+                    mod.main()
+                except SystemExit as e:
+                    self.assertEqual(e.code, 1)
+            toml, texto = os.path.join(d, ".codex", "config.toml"), ""
+            if os.path.exists(toml):
+                with open(toml, encoding="utf-8") as f:
+                    texto = f.read()
+            return mod.read_json(destino)["projects"][d]["mcpServers"], texto, out.getvalue()
+
+    def test_sin_only_no_se_agrega(self):
+        todos = {e["name"] for e in SECRETS_COMPLETO}
+        for extra in ([], ["--update"]):
+            with self.subTest(extra=extra):
+                self.assertEqual(todos - set(self.correr(*extra)[0]), {"computer-use-linux"})
+
+    def test_con_only_se_agrega_y_recuerda_los_permisos(self):
+        claude, _, salida = self.correr("--only", "computer-use-linux")
+        self.assertEqual(set(claude), {"computer-use-linux"})
+        self.assertIn("permisos", salida)
+
+    def test_update_sin_only_refresca_el_que_ya_esta(self):
+        claude, _, _ = self.correr("--update", ya={"computer-use-linux": {"command": "viejo"}})
+        self.assertNotEqual(claude["computer-use-linux"]["command"], "viejo")
+
+    def test_a_codex_no_va(self):
+        for target in ("codex", "both"):
+            with self.subTest(target=target):
+                claude, toml, salida = self.correr("--only", "computer-use-linux", "--target", target)
+                self.assertEqual((claude, toml), ({}, ""))
+                self.assertIn("ERROR", salida)
+        _, toml, _ = self.correr("--target", "codex")
+        self.assertIn("webprobe", toml)
+        self.assertNotIn("computer-use-linux", toml)
 
 
 class TestIOdeArchivos(unittest.TestCase):

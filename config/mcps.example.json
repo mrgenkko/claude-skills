@@ -106,6 +106,13 @@
       "allow_write": false,
       "apps": true,
       "timeout_ms": 1800000
+    },
+    {
+      "name": "computer-use-linux",
+      "type": "computer-use-linux",
+      "hide_typed_text": true,
+      "persist_portal_grants": false,
+      "timeout_ms": 180000
     }
   ]
 }

@@ -181,6 +181,9 @@ REMOTOS = {"focusyn": ("agent_key", True), "cloudflare": ("api_token", False)}
 URL_REMOTA = {"cloudflare": "https://mcp.cloudflare.com/mcp"}
 # Tipos nacidos con el llavero: sin entradas viejas que sostener, el texto plano es un error.
 SOLO_LLAVERO = {"cloudflare"}
+# Controlan el equipo entero: agregarlos pide --only, y a Codex no van porque los
+# permisos allow/ask/deny que los acotan son de Claude Code.
+SOLO_NOMBRADOS = {"computer-use-linux"}
 # Variables que el lanzador necesita para hablar con el Secret Service. Codex
 # filtra el entorno de sus MCP (por eso existe env_vars): hay que pedirlas.
 LAUNCHER_ENV_VARS = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
@@ -281,6 +284,16 @@ def entrada_remota(entry: dict) -> dict:
     if entry.get("timeout_ms"):
         cfg["timeout"] = entry["timeout_ms"]
     return cfg
+
+
+def sin_agregar(servers: dict, restringidos: set, project_path, global_scope) -> dict:
+    """Saca los restringidos que el scope todavía no tiene; los que ya están se actualizan."""
+    d = read_json(CLAUDE_JSON)
+    scope = d if global_scope else d.get("projects", {}).get(project_path, {})
+    fuera = (restringidos & servers.keys()) - scope.get("mcpServers", {}).keys()
+    if fuera:
+        print(f"Omitidos (agregarlos pide --only explícito): {', '.join(sorted(fuera))}")
+    return {k: v for k, v in servers.items() if k not in fuera}
 
 
 def helpers_desactualizados(pedidos: dict) -> dict:
@@ -595,6 +608,15 @@ def build_mcp_servers(servers_config: list) -> dict:
             # Los conectores de la cuenta (focusyn…) van encendidos salvo apps:false.
             if entry.get("apps", True) is False:
                 args.append("--no-apps")
+
+        elif kind == "computer-use-linux":
+            # server.py es un filtro delante del binario: tapa secretos y bloquea tools.
+            args = [server_path("computer-use-linux", "server.py")]
+            if not entry.get("hide_typed_text", True):
+                args.append("--show-typed-text")
+            # Sin esto GNOME pide autorizar el teclado en cada arranque del MCP.
+            if entry.get("persist_portal_grants"):
+                args.append("--persist-portal-grants")
 
         else:
             print(f"WARN: tipo desconocido '{kind}' para '{name}', ignorando.")
@@ -1305,6 +1327,13 @@ def main():
             sys.exit(1)
         MCP_SERVERS = {k: v for k, v in MCP_SERVERS.items() if k in only_filter}
 
+    restringidos = {e["name"] for e in secrets["mcp_servers"] if e.get("type") in SOLO_NOMBRADOS}
+    pedidos = restringidos & (only_filter or set())
+    if pedidos and target != "claude" and not remove_mode and not sweep_mode:
+        print(f"ERROR: {', '.join(sorted(pedidos))} solo se registra en Claude Code: en Codex no")
+        print("       aplican los permisos que lo acotan. Usar --target claude.")
+        sys.exit(1)
+
     if not remove_mode:
         abortar_si_refs_invalidas(secrets["mcp_servers"], MCP_SERVERS.keys())
         avisar_texto_plano(secrets["mcp_servers"], MCP_SERVERS.keys())
@@ -1342,14 +1371,20 @@ def main():
     if not remove_mode:
         warn_if_no_venv()
 
+    para_claude = para_codex = MCP_SERVERS
+    if not remove_mode:
+        para_codex = {k: v for k, v in MCP_SERVERS.items() if k not in restringidos}
+        if not only_filter and target != "codex":
+            para_claude = sin_agregar(MCP_SERVERS, restringidos, project_path, global_scope)
+
     def dispatch(dry):
         if target in ("claude", "both"):
-            apply_claude(project_path, MCP_SERVERS, update_mode, remove_mode,
+            apply_claude(project_path, para_claude, update_mode, remove_mode,
                          only_filter, global_scope, dry)
         if target == "both":
             print()
         if target in ("codex", "both"):
-            apply_codex(project_path, MCP_SERVERS, update_mode, remove_mode,
+            apply_codex(project_path, para_codex, update_mode, remove_mode,
                         only_filter, global_scope, dry)
 
     # --remove es destructivo y sin --only barre TODOS los MCPs del scope: se
@@ -1379,6 +1414,8 @@ def main():
         # a un helper que todavía no existe.
         escribir_header_helpers(header_helpers_pedidos(secrets["mcp_servers"], MCP_SERVERS.keys()), dry_run)
     dispatch(dry_run)
+    if pedidos and not remove_mode:
+        print("Falta declarar sus permisos en el proyecto: guides/mcp-computer-use-linux.md «Permisos».")
     # En todo modo: un --update que vuelve a texto plano (o un --remove) deja de
     # usar un helper, y no tiene que quedar suelto.
     limpiar_header_helpers(dry_run)

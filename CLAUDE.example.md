@@ -24,6 +24,7 @@ Skills/
 │   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
 ├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
 │   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
+│   ├── computer-use-linux/      ← control del escritorio real (binario de terceros fijado) · server.py (filtro), install.sh
 │   ├── gcloud/                  ← gcloud multi-proyecto · server.py
 │   ├── gh/                      ← GitHub CLI (despliegues/Actions/PRs + escritura gated) · server.py, install.sh
 │   ├── lottie/                  ← Lottie Creator (npm oficial) · install.sh, run.sh
@@ -37,6 +38,7 @@ Skills/
 ├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
 │   ├── codex-chat/              ← SKILL.md
 │   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
+│   ├── computer-use-linux/      ← SKILL.md (reglas para manejar el escritorio)
 │   ├── mcp-project/             ← SKILL.md
 │   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
 ├── tests/                       ← test_*.py (unittest discover -s tests); el CI corre en Linux/macOS/Windows
@@ -46,6 +48,7 @@ Skills/
     ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
     ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
     ├── mcp-cloudflare.md        ← API de Cloudflare: oficial remoto, token de solo lectura
+    ├── mcp-computer-use-linux.md ← control del escritorio real: instalar, permisos, fallas
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
     └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
         mcp-ssh.md · mcp-webprobe.md
@@ -68,6 +71,7 @@ Completar con los MCPs propios. Ejemplo de estructura:
 | `gh-*`                  | Python custom | GitHub CLI multi-account (token por org): despliegues/Actions/PRs (lectura) + merge/release (escritura gated) |
 | `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check + cámara y micrófono por pestaña (falsos, reales, negados) en chromium/firefox/webkit/chrome |
 | `codex`                 | Python custom | Modelos de ChatGPT vía Codex CLI (sesión de `codex login`): threads con memoria, review, agente read-only (escritura gated); los conectores de la cuenta de ChatGPT quedan disponibles y el sandbox no los limita |
+| `computer-use-linux` | Binario de terceros (Rust, fijado en 0.7.73) | **Escritorio real** en GNOME/Wayland: leer ventanas y botones por accesibilidad, clic, teclado, mover ventanas, capturas. Actúa con el usuario del equipo y no limita apps: delante va un filtro propio (`server.py`) que tapa la línea de comandos de las terminales y bloquea `list_apps`, `run_batch`, `run_shell` y el REPL. Los permisos `allow`/`ask` van a mano en cada proyecto (la guía trae el bloque). El script solo lo agrega con `--only` explícito, y nunca a Codex. Reglas en la skill homónima; ver `guides/mcp-computer-use-linux.md` |
 
 El servidor gcloud está en: `~/.claude/mcp-servers/gcloud/server.py`  
 El servidor postgres está en: `~/.claude/mcp-servers/postgres/server.py`  
