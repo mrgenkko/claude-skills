@@ -55,6 +55,24 @@ class TestFiltro(unittest.TestCase):
         self.assertNotIn(CLAVE, mod.tapar_texto(f"command_line: {CLAVE}"))
         self.assertEqual(mod.tapar_texto("clic enviado"), "clic enviado")
 
+    def test_tapa_json_metido_en_cadenas(self):
+        """El doctor devuelve la lista de ventanas como texto JSON dentro de `detail`."""
+        lista = [{"title": "Terminal", "command_line": CLAVE}]
+        una = json.dumps(lista)
+        for nombre, texto in {"una capa": una, "dos capas": json.dumps({"detail": una}),
+                              "cortado": una[:-3]}.items():
+            with self.subTest(caso=nombre):
+                v = {"windowing": {"detail": texto}}
+                res = mod.filtrar_respuesta({"id": 1, "result": {
+                    "structuredContent": v, "content": [{"type": "text", "text": json.dumps(v)}]}})
+                self.assertNotIn(CLAVE, json.dumps(res))
+        self.assertEqual(json.loads(mod.tapar({"detail": una})["detail"]),
+                         [{"title": "Terminal", "command_line": mod.OCULTO}])
+
+    def test_no_toca_menciones_sueltas(self):
+        esquema = {"required": ["command_line"], "description": "command_line del proceso activo"}
+        self.assertEqual(mod.tapar(esquema), esquema)
+
     def test_saca_las_bloqueadas_del_listado(self):
         tools = [{"name": n} for n in ("click", *mod.BLOQUEADAS)]
         res = mod.filtrar_respuesta({"id": 1, "result": {"tools": tools}})

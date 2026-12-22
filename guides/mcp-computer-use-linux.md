@@ -7,7 +7,8 @@ en el que corre, también en Wayland. Reglas de uso: skill `/computer-use-linux`
 Claude no habla con el binario sino con `server.py`, un filtro nuestro que va delante:
 
 - Reemplaza `command_line` por `[oculto]`. El binario la incluye por cada terminal abierta en
-  `list_windows`, `focused_window`, `get_app_state` y otras, y ahí puede haber claves.
+  `list_windows`, `focused_window`, `get_app_state` y otras, y ahí puede haber claves. La tapa
+  también dentro de cadenas con JSON, el formato en que el `doctor` devuelve la lista de ventanas.
 - Bloquea `list_apps` (argumentos de todos los procesos), `run_batch` (varias acciones con una sola
   confirmación), `run_shell` y el REPL (`js`, `js_reset`).
 - Descarta las variables `COMPUTER_USE_LINUX_*` heredadas, que podrían encender `run_shell`.
@@ -85,7 +86,14 @@ systemctl --user restart at-spi-dbus-bus.service      # o cerrar sesión; despu�
 ```
 
 **`type_text` rechaza el texto**: las tildes, ¿ y ¡ no se pueden teclear con `latam`. Usar `set_value` o
-`paste_fallback: true`.
+`paste_fallback: true`. Con tildes y saltos de línea juntos falla también con `paste_fallback`: mandar una
+línea por llamada con `press_key` Enter en medio, o `set_value` con el texto completo.
+
+**`can_capture_screenshots: false`** con estado `unverified`: es normal, el `doctor` no hace capturas. Se
+comprueba con `screenshot` sobre una ventana.
+
+**El resultado no refleja la acción**: `resize_window` devuelve el tamaño anterior, y `content` recorta el
+salto de línea final. Releer con `list_windows`, o mirar `character_count` y `caret_offset`.
 
 **`can_query_windows: false`**: falta cerrar sesión después de `--setup`.
 

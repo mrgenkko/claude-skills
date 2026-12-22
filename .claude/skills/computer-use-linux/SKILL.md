@@ -53,7 +53,8 @@ El teclado `latam` no tiene á é í ó ú ü como teclas directas, y ¿ ¡ qued
 alcanza: `type_text` rechaza la frase entera.
 
 - Campo de texto: `set_value` (reemplaza el contenido y lo relee).
-- Insertar o escribir donde `set_value` no llega: `type_text` con `paste_fallback: true`.
+- Insertar o escribir donde `set_value` no llega: `type_text` con `paste_fallback: true`, una línea por
+  llamada y `press_key` Enter entre ellas: con tildes, no acepta saltos de línea.
 
 ## Antes de la primera acción de una sesión
 

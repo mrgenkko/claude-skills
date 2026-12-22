@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Filtro stdio delante del binario computer-use-linux. Versión 0.1.0, solo stdlib.
+"""Filtro stdio delante del binario computer-use-linux. Versión 0.1.1, solo stdlib.
 
 El binario devuelve la línea de comandos completa de procesos y terminales, y ahí viajan
 claves. Aprobar la llamada no evita que salgan: se tapan acá, antes del transcript.
@@ -8,6 +8,7 @@ claves. Aprobar la llamada no evita que salgan: se tapan acá, antes del transcr
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -21,6 +22,8 @@ BLOQUEADAS = {
     "js_reset": "ejecuta código fuera de los permisos de Bash",
 }
 OCULTO = "[oculto]"
+# La clave seguida de «:», escapada o no: una mención suelta aparece en los esquemas.
+CAMPO_JSON = re.compile(r'command_line\\*"\s*:')
 PREFIJOS_ENV = ("COMPUTER_USE_LINUX_", "PIXELFLUX_CU")
 
 
@@ -28,7 +31,9 @@ def tapar(x):
     if isinstance(x, dict):
         return {k: OCULTO if k == "command_line" and isinstance(v, str) else tapar(v)
                 for k, v in x.items()}
-    return [tapar(v) for v in x] if isinstance(x, list) else x
+    if isinstance(x, list):
+        return [tapar(v) for v in x]
+    return tapar_texto(x) if isinstance(x, str) and CAMPO_JSON.search(x) else x
 
 
 def tapar_texto(texto):
