@@ -181,9 +181,9 @@ REMOTOS = {"focusyn": ("agent_key", True), "cloudflare": ("api_token", False)}
 URL_REMOTA = {"cloudflare": "https://mcp.cloudflare.com/mcp"}
 # Tipos nacidos con el llavero: sin entradas viejas que sostener, el texto plano es un error.
 SOLO_LLAVERO = {"cloudflare"}
-# Controlan el equipo entero: agregarlos pide --only, y a Codex no van porque los
-# permisos allow/ask/deny que los acotan son de Claude Code.
-SOLO_NOMBRADOS = {"computer-use-linux"}
+# Controlan el equipo o el celular entero: agregarlos pide --only, y a Codex no van
+# porque los permisos allow/ask/deny que los acotan son de Claude Code.
+SOLO_NOMBRADOS = {"computer-use-linux", "computer-use-android"}
 # Variables que el lanzador necesita para hablar con el Secret Service. Codex
 # filtra el entorno de sus MCP (por eso existe env_vars): hay que pedirlas.
 LAUNCHER_ENV_VARS = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
@@ -617,6 +617,26 @@ def build_mcp_servers(servers_config: list) -> dict:
             # Sin esto GNOME pide autorizar el teclado en cada arranque del MCP.
             if entry.get("persist_portal_grants"):
                 args.append("--persist-portal-grants")
+
+        elif kind == "computer-use-android":
+            # Envuelve `adb`, que el server resuelve por el PATH heredado salvo adb_bin.
+            args = [server_path("computer-use-android", "server.py"), f"--name={name}"]
+            for k, flag in (("adb_bin", "--adb-bin"), ("serial", "--serial"),
+                            ("prefer", "--prefer"), ("browser", "--browser"),
+                            ("tcp_port", "--tcp-port"),
+                            ("wifi_screen_timeout_ms", "--wifi-screen-timeout-ms"),
+                            ("max_image_side", "--max-image-side"),
+                            ("state_dir", "--state-dir")):
+                if entry.get(k):
+                    args.append(f"{flag}={entry[k]}")
+            # Se suman a las apps de claves que el server ya bloquea (bancos, por ejemplo).
+            bloqueados = entry.get("blocked_packages")
+            if bloqueados:
+                # Un string suelto se uniría letra por letra y no bloquearía nada.
+                args.append("--blocked-packages=" + ",".join([bloqueados] if isinstance(bloqueados, str) else bloqueados))
+            # `adb shell` arbitrario, apagado por defecto (estilo allow_write de gh).
+            if entry.get("allow_shell"):
+                args.append("--allow-shell")
 
         else:
             print(f"WARN: tipo desconocido '{kind}' para '{name}', ignorando.")
@@ -1415,7 +1435,9 @@ def main():
         escribir_header_helpers(header_helpers_pedidos(secrets["mcp_servers"], MCP_SERVERS.keys()), dry_run)
     dispatch(dry_run)
     if pedidos and not remove_mode:
-        print("Falta declarar sus permisos en el proyecto: guides/mcp-computer-use-linux.md «Permisos».")
+        tipos = sorted({e["type"] for e in secrets["mcp_servers"] if e["name"] in pedidos})
+        print("Falta declarar sus permisos en el proyecto: "
+              + ", ".join(f"guides/mcp-{t}.md" for t in tipos) + " «Permisos».")
     # En todo modo: un --update que vuelve a texto plano (o un --remove) deja de
     # usar un helper, y no tiene que quedar suelto.
     limpiar_header_helpers(dry_run)

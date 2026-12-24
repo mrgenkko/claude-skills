@@ -113,6 +113,15 @@
       "hide_typed_text": true,
       "persist_portal_grants": false,
       "timeout_ms": 180000
+    },
+    {
+      "name": "computer-use-android",
+      "type": "computer-use-android",
+      "serial": "",
+      "prefer": "usb",
+      "allow_shell": false,
+      "blocked_packages": [],
+      "timeout_ms": 180000
     }
   ]
 }

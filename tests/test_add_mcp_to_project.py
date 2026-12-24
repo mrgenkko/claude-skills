@@ -56,6 +56,7 @@ SECRETS_COMPLETO = [
     {"name": "focusyn", "type": "focusyn", "url": "https://x/mcp", "agent_key": "k"},
     {"name": "cloudflare-demo", "type": "cloudflare"},
     {"name": "computer-use-linux", "type": "computer-use-linux"},
+    {"name": "computer-use-android", "type": "computer-use-android"},
 ]
 
 # Entorno sucio: snap de VSCode + secretos sueltos, como el de una terminal real.
@@ -183,13 +184,27 @@ class TestFormaDeLasEntradas(unittest.TestCase):
                          [filtro, "--show-typed-text", "--persist-portal-grants"])
         self.assertEqual(entrada(enable_shell=True, enable_repl=True), entrada())
 
+    def test_computer_use_android_gates_y_opciones(self):
+        def args(**campos):
+            return mod.build_mcp_servers([{"name": "celu", "type": "computer-use-android", **campos}])["celu"]["args"]
+        server = os.path.join(mod.MCP_SERVERS_DIR, "computer-use-android", "server.py")
+        self.assertEqual(args(), [server, "--name=celu"])
+        self.assertEqual(args(allow_shell=False, serial="", blocked_packages=[]), args())
+        self.assertEqual(
+            args(serial="R9", prefer="wifi", allow_shell=True, blocked_packages=["com.banco.*", "com.otro"])[2:],
+            ["--serial=R9", "--prefer=wifi", "--blocked-packages=com.banco.*,com.otro", "--allow-shell"])
+        self.assertEqual(args(blocked_packages="com.banco.*")[2:], ["--blocked-packages=com.banco.*"])
+
     def test_tipo_desconocido_se_ignora(self):
         servers = mod.build_mcp_servers([{"name": "x", "type": "inexistente"}])
         self.assertEqual(servers, {})
 
 
+RESTRINGIDOS = {"computer-use-linux", "computer-use-android"}
+
+
 class TestSoloNombrados(unittest.TestCase):
-    """computer-use-linux maneja el equipo entero: agregarlo es siempre deliberado."""
+    """Los computer-use manejan el equipo o el celular entero: agregarlos es siempre deliberado."""
 
     def correr(self, *extra, ya=None):
         """Corre main() en un proyecto temporal → (MCPs de Claude, TOML de Codex, salida)."""
@@ -215,12 +230,14 @@ class TestSoloNombrados(unittest.TestCase):
         todos = {e["name"] for e in SECRETS_COMPLETO}
         for extra in ([], ["--update"]):
             with self.subTest(extra=extra):
-                self.assertEqual(todos - set(self.correr(*extra)[0]), {"computer-use-linux"})
+                self.assertEqual(todos - set(self.correr(*extra)[0]), RESTRINGIDOS)
 
     def test_con_only_se_agrega_y_recuerda_los_permisos(self):
-        claude, _, salida = self.correr("--only", "computer-use-linux")
-        self.assertEqual(set(claude), {"computer-use-linux"})
-        self.assertIn("permisos", salida)
+        for nombre in sorted(RESTRINGIDOS):
+            with self.subTest(mcp=nombre):
+                claude, _, salida = self.correr("--only", nombre)
+                self.assertEqual(set(claude), {nombre})
+                self.assertIn(f"guides/mcp-{nombre}.md «Permisos»", salida)
 
     def test_update_sin_only_refresca_el_que_ya_esta(self):
         claude, _, _ = self.correr("--update", ya={"computer-use-linux": {"command": "viejo"}})
@@ -228,13 +245,14 @@ class TestSoloNombrados(unittest.TestCase):
 
     def test_a_codex_no_va(self):
         for target in ("codex", "both"):
-            with self.subTest(target=target):
-                claude, toml, salida = self.correr("--only", "computer-use-linux", "--target", target)
-                self.assertEqual((claude, toml), ({}, ""))
-                self.assertIn("ERROR", salida)
+            for nombre in sorted(RESTRINGIDOS):
+                with self.subTest(target=target, mcp=nombre):
+                    claude, toml, salida = self.correr("--only", nombre, "--target", target)
+                    self.assertEqual((claude, toml), ({}, ""))
+                    self.assertIn("ERROR", salida)
         _, toml, _ = self.correr("--target", "codex")
         self.assertIn("webprobe", toml)
-        self.assertNotIn("computer-use-linux", toml)
+        self.assertNotIn("computer-use", toml)
 
 
 class TestIOdeArchivos(unittest.TestCase):

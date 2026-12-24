@@ -72,7 +72,7 @@ print('\n'.join(mcps) if mcps else '(sin MCPs registrados)')
 
 ### add
 ```bash
-# Todos los MCPs de mcps.json (omite existentes, y computer-use-linux: agregarlo pide --only):
+# Todos los MCPs de mcps.json (omite existentes, y computer-use-linux y computer-use-android: agregarlos pide --only):
 "$PYTHON" "$SCRIPT" /ruta/al/proyecto
 
 # Solo algunos MCPs:

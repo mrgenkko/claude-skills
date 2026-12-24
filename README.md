@@ -25,6 +25,7 @@ Mrgenkko Skills/
 │   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
 ├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
 │   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
+│   ├── computer-use-android/    ← el celular real por ADB (conexión, pantalla, Chrome por DevTools) · server.py, requirements.txt, install.sh
 │   ├── computer-use-linux/      ← control del escritorio real (binario de terceros fijado) · server.py (filtro), install.sh
 │   ├── gcloud/                  ← gcloud multi-proyecto · server.py
 │   ├── gh/                      ← GitHub CLI (despliegues/Actions/PRs + escritura gated) · server.py, install.sh
@@ -39,6 +40,7 @@ Mrgenkko Skills/
 ├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
 │   ├── codex-chat/              ← SKILL.md
 │   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
+│   ├── computer-use-android/    ← SKILL.md (reglas para manejar el celular)
 │   ├── computer-use-linux/      ← SKILL.md (reglas para manejar el escritorio)
 │   ├── mcp-project/             ← SKILL.md
 │   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
@@ -49,6 +51,7 @@ Mrgenkko Skills/
     ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
     ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
     ├── mcp-cloudflare.md        ← API de Cloudflare: oficial remoto, token de solo lectura
+    ├── mcp-computer-use-android.md ← el celular real por ADB: instalar, permisos, Wi-Fi, fallas
     ├── mcp-computer-use-linux.md ← control del escritorio real: instalar, permisos, fallas
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
     └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
@@ -175,6 +178,7 @@ Claude Code descubre la skill a través del enlace (verificado). El enlace apunt
 |---|---|
 | `/codex-imagegen` | Genera o edita imágenes con el `image_gen` integrado de Codex CLI, con la sesión de ChatGPT del usuario. Claude escribe el prompt, llega crudo a `image_gen` y la imagen sale con su `.prompt.txt`. Script: `.claude/skills/codex-imagegen/codex-imagegen.py` |
 | `/codex-chat` | Conversa con los modelos de ChatGPT (Luna, Terra, Astra según el plan) y delega en el agente de Codex vía el MCP `codex`: threads con memoria, schema JSON, búsqueda web, review y un agente que lee —y con permiso edita— un repo. Guía: `guides/mcp-codex.md` |
+| `/computer-use-android` | Reglas y flujo para manejar el celular real con el MCP `computer-use-android`: `prepare` siempre primero (pantalla despierta, USB o Wi-Fi), probar páginas en el Chrome del celular, qué no se mira (chats, notificaciones, claves) y qué no se acepta (PIN, diálogos de permisos) |
 | `/computer-use-linux` | Reglas y flujo para manejar el escritorio real con el MCP `computer-use-linux`: qué ventanas no se miran (secretos), qué diálogos no se pulsan (permisos) y cómo escribir tildes con el teclado `latam` |
 | `/prosa` | Mide y gatea la densidad de prosa del código (LAIT-DEC-445: techo 25 %, objetivo 15 %), con dos varas opcionales y `--solo-prosa` para verificar podas. Un solo medidor para Python, TS/JS, Go, C/C++, shell, CMake, Dockerfile y HTML, configurado por el `.prose-check.toml` de cada repo. Script: `.claude/skills/prosa/prose_check.py` |
 | `/mcp-project` | Agrega, actualiza o elimina MCPs por proyecto en Claude Code y Codex |
@@ -289,6 +293,12 @@ Codex también tiene los conectores de la cuenta de ChatGPT (focusyn, con lectur
 vault). El sandbox no los limita.
 
 Instalación: `bash servers/codex/install.sh` · Skill: `/codex-chat` · Guía: `guides/mcp-codex.md`
+
+### computer-use-android (`servers/computer-use-android/server.py`)
+
+El celular Android real por ADB. Reemplaza el ritual de cada sesión (`adb devices`, `tcpip`, `connect`, `reverse`, `forward` a DevTools, tocar la pantalla para que no se apague) por `prepare` al empezar y `release` al terminar. Conecta por USB o Wi-Fi, deja el dev server de la PC como `http://localhost:PUERTO` en el celular y depura el Chrome del aparato por DevTools: consola, métricas de carga, FPS con deslizamiento real, capturas e interacción. También maneja la pantalla nativa por accesibilidad. Es tu teléfono personal: bloquea las apps de claves, tapa lo que parece una credencial y solo se agrega con `--only`, nunca a Codex.
+
+Instalación: `bash servers/computer-use-android/install.sh` · Skill: `/computer-use-android` · Guía: `guides/mcp-computer-use-android.md`
 
 ### computer-use-linux
 

@@ -24,6 +24,7 @@ Skills/
 │   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
 ├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
 │   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
+│   ├── computer-use-android/    ← el celular real por ADB (conexión, pantalla, Chrome por DevTools) · server.py, requirements.txt, install.sh
 │   ├── computer-use-linux/      ← control del escritorio real (binario de terceros fijado) · server.py (filtro), install.sh
 │   ├── gcloud/                  ← gcloud multi-proyecto · server.py
 │   ├── gh/                      ← GitHub CLI (despliegues/Actions/PRs + escritura gated) · server.py, install.sh
@@ -38,6 +39,7 @@ Skills/
 ├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
 │   ├── codex-chat/              ← SKILL.md
 │   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
+│   ├── computer-use-android/    ← SKILL.md (reglas para manejar el celular)
 │   ├── computer-use-linux/      ← SKILL.md (reglas para manejar el escritorio)
 │   ├── mcp-project/             ← SKILL.md
 │   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
@@ -48,6 +50,7 @@ Skills/
     ├── codex.md                 ← MCP por proyecto en Codex CLI (<repo>/.codex/config.toml)
     ├── mcp-focusyn.md           ← vault vía gateway (MCP remoto http)
     ├── mcp-cloudflare.md        ← API de Cloudflare: oficial remoto, token de solo lectura
+    ├── mcp-computer-use-android.md ← el celular real por ADB: instalar, permisos, Wi-Fi, fallas
     ├── mcp-computer-use-linux.md ← control del escritorio real: instalar, permisos, fallas
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
     └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
@@ -72,6 +75,7 @@ Completar con los MCPs propios. Ejemplo de estructura:
 | `webprobe`              | Python custom | Diagnóstico de landings (Playwright): FPS/jank/INP/latencia de botón + entrance-check + cámara y micrófono por pestaña (falsos, reales, negados) en chromium/firefox/webkit/chrome |
 | `codex`                 | Python custom | Modelos de ChatGPT vía Codex CLI (sesión de `codex login`): threads con memoria, review, agente read-only (escritura gated); los conectores de la cuenta de ChatGPT quedan disponibles y el sandbox no los limita |
 | `computer-use-linux` | Binario de terceros (Rust, fijado en 0.7.73) | **Escritorio real** en GNOME/Wayland: leer ventanas y botones por accesibilidad, clic, teclado, mover ventanas, capturas. Actúa con el usuario del equipo y no limita apps: delante va un filtro propio (`server.py`) que tapa la línea de comandos de las terminales y bloquea `list_apps`, `run_batch`, `run_shell` y el REPL. Los permisos `allow`/`ask` van a mano en cada proyecto (la guía trae el bloque). El script solo lo agrega con `--only` explícito, y nunca a Codex. Reglas en la skill homónima; ver `guides/mcp-computer-use-linux.md` |
+| `computer-use-android` | Python custom | **Celular Android real** por ADB (envuelve `adb`; probado con 34.0.5 contra un Samsung A03, Android 13, Chrome 159). `prepare` deja la pantalla siempre encendida y conecta por USB o **Wi-Fi** (`adb tcpip` + `connect`); `release` devuelve cada ajuste a su valor previo. Depura el **Chrome del celular por DevTools**: `web_open`, `web_console`, `web_perf`, `web_fps` (desliza con el dedo real), `web_screenshot`, `web_tap`, `web_type` (Unicode). Pantalla nativa: `ui_tree`, `tap`, `swipe`, `key`. `reverse` deja el dev server de la PC como `http://localhost:PUERTO` en el celular. Los puentes mueren con cada reinicio de `adbd` y el server los rehace al empezar cada llamada. Bloquea apps de claves y billeteras (`blocked_packages` suma las propias), tapa campos de contraseña y lo que parece credencial; `shell` va apagada salvo `allow_shell`. El script solo lo agrega con `--only` explícito, y nunca a Codex. Reglas en la skill homónima; ver `guides/mcp-computer-use-android.md` |
 
 El servidor gcloud está en: `~/.claude/mcp-servers/gcloud/server.py`  
 El servidor postgres está en: `~/.claude/mcp-servers/postgres/server.py`  
