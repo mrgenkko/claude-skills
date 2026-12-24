@@ -4,7 +4,7 @@ description: Genera y edita modelos 3D con Meshy (MCP `meshy`). Úsala cuando pi
 argument-hint: <qué generar o cambiar>
 allowed-tools: mcp__meshy__get_balance, mcp__meshy__get_account, mcp__meshy__get_task, mcp__meshy__list_tasks, mcp__meshy__list_animations, Read
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
 ---
 
 # meshy · Modelos 3D con Meshy
@@ -124,6 +124,15 @@ subirlo: sirve su `image_urls` o el id de su tarea.
   `resize_model`, o lo centra y escala el visor del proyecto. Decide uno en la hija y no los mezcles.
 - **Lo generado queda en la cuenta de Meshy** como en su web, y `list_tasks` lo encuentra. Los enlaces caducan: se
   pide otro, no se guarda el enlace.
+- **Primero la malla en gris, después la textura** (2026-12-24). `image_to_3d` con `should_texture: false` cuesta
+  20; se mira en gris junto al diseño y solo a la aprobada se le pasa `texture_model` (10, igual a 2k que a 4k).
+  Comparar dos modelos así cuesta 50 y no 60.
+- **`meshy-7.5` para superficie dura; `meshy-7.1` copia la textura como geometría** (2026-12-24, una cabina de
+  metal). El 7.1 sigue más de cerca la imagen y por eso volvió abolladuras el metal martillado del diseño.
+- **Una imagen hecha fuera de Meshy sirve tal cual** (2026-12-24): subida con `create_upload`, forma y textura
+  salieron fieles. No hace falta regenerarla con `image_to_image`, y cada corrección del diseño sale gratis.
+- **Antes de generar, mirar la comunidad de Meshy.** Lo compartido ahí es CC0 (ver el catálogo). Viene en una sola
+  malla fundida y a veces con más de un millón de caras, texto o diseños de películas y juegos: se revisa uno a uno.
 
 ## Mantener la skill
 

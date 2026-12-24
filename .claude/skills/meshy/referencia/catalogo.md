@@ -1,4 +1,4 @@
-# Catálogo de Meshy · foto del 2026-12-23
+# Catálogo de Meshy · foto del 2026-12-23, con correcciones del 2026-12-24
 
 Fuente: `docs.meshy.ai/en/api/remote-mcp`, `/en/api/pricing`, `/en/api/v2/image-to-3d`, `/en/api/v2/rigging`,
 `/en/api/v2/animation` y `/en/api/v2/asset-retention`. Esto cambia: **las tools cargadas en la sesión y lo que
@@ -20,14 +20,14 @@ Marcas: **[usado]** = comprobado en una sesión real con cuenta Pro; sin marca =
 | `image_to_3d` **[usado]** | Una imagen a 3D | 30 con textura 2K |
 | `multi_image_to_3d` **[usado]** | 2 a 4 vistas a 3D | 30 con textura 2K |
 | `text_to_3d_preview` / `text_to_3d_refine` | Texto a 3D, en dos pasos | 20 solo malla, 30 con textura |
-| `texture_model` **[usado]** | Repintar entero un modelo | 10 (15 en 8K) |
+| `texture_model` **[usado]** | Repintar entero un modelo, o texturizar uno hecho sin textura | 10 (15 en 8K) |
 | `remesh_model` | Bajar caras, cambiar topología | 5 |
 | `resize_model` | Escalar a una altura o lado mayor, en metros | 1 |
 | `check_rigging` **[usado]** | Si el modelo se puede riggear | 1 |
 | `rig_model` | Huesos, con caminar y correr | 5 |
 | `animate_model` | Animación sobre un rig de `rig_model` | 3 por acción, hasta 10 |
 | `text_to_motion` | Movimiento desde texto | `prime` 10, `swift` 3 |
-| `image_to_relief` | Bajorrelieve y mapa de profundidad desde una foto | no documentado |
+| `image_to_relief` | Bajorrelieve y mapa de profundidad desde una foto | 20 |
 | `create_upload` **[usado]** | Subir un archivo local como entrada | 0 |
 | `download_model` **[usado]** | Enlace de descarga; cuenta una descarga del plan | 0 |
 
@@ -55,6 +55,14 @@ la CLI de Meshy o en su MCP local, que deja de funcionar el 2027-03-15.
 | `meshy-6-lite`, `meshy-t2`, `meshy-t2.5` | 5 | 15 | 20 |
 | `meshy-t3-preview` | 10 | 20 | 25 |
 
+**Al 2026-12-24** las tools ya no ofrecen `meshy-6` ni `meshy-6-lite`. `image_to_3d` admite `latest`, `meshy-7.5`,
+`meshy-7.1`, `meshy-7`, `meshy-smart-topology-latest`, `meshy-t3-preview`, `meshy-t2.5` y `meshy-t2`;
+`multi_image_to_3d`, solo `latest`, `meshy-7.5` y `meshy-7`. La textura se elige aparte, con `texture_model`:
+`meshy-7` (PBR, hasta 8K) o `meshy-n1` (solo color, 2K). Los precios vigentes los da `get_balance`.
+
+Según `docs.meshy.ai/en/api/v2/models`: el 7.1 «alinea la forma de cerca con la imagen»; el 7.5 mejora la malla
+base y las vistas múltiples **[usados los dos]**.
+
 Recargos: geometría ultra (`geometry_resolution` 2k o 4k) +5; `add_low_poly` +10, solo con `meshy-7.5` o `latest`.
 `multi_image_to_3d` no admite `t2`, `t2.5` ni `t3-preview`.
 
@@ -77,6 +85,9 @@ modelo con número en una hija sin anotar su fecha de retiro.
 | `origin_at` | `bottom`, `center` | dónde queda el origen |
 | `target_formats` | `glb`, `obj`, `fbx`, `stl`, `usdz`, `3mf` | por defecto `glb` |
 | `symmetry_mode` | no documentado en la página leída | |
+| `should_texture` | bool, por defecto `true` | `false` da solo la malla, por 20 **[usado]** |
+| `image_enhancement` | bool, por defecto `true` | limpia la imagen de entrada; el MCP no lo expone (2026-12-24) |
+| `auto_size` | bool | estima la altura real y escala a metros; con `origin_at` |
 
 Un `.glb` recién bajado, medido **[usado]**: 30 000 triángulos, una malla y un material, tres texturas de 2048 px
 (color, metal-rugosidad y relieve), entre 4 y 11 MB. La imagen 0 es el relieve, no el color.
@@ -101,5 +112,8 @@ Un `.glb` recién bajado, medido **[usado]**: 30 000 triángulos, una malla y un
 - **Lo generado por el MCP** se guarda como lo de la web, no con la retención de 3 días de la API. Los enlaces de
   `get_task` y `download_model` caducan: se pide otro.
 - **Descargas al mes:** dependen del plan; el número no está documentado. Pro, según el dueño de la cuenta: sin límite.
-- **Licencia de lo generado, gratis contra Pro:** no documentada en las páginas leídas. Confírmala antes de publicar.
+- **Licencia** (`meshy.ai/terms-of-use`, versión del 2026-12-04, leída el 2026-12-24): en el plan gratis lo
+  generado es CC BY 4.0, con crédito a Meshy; en un plan pago es del cliente (§3.2). Lo compartido en la página de
+  comunidad es CC0 1.0 (§3.3), pero bajarlo no da derechos sobre material de terceros que contenga (§3.7). Que el
+  dueño la confirme antes de publicar.
 - **Plan:** la API de pago exige Pro; el MCP por OAuth funciona en cualquier plan. La geometría ultra no está en el gratis.
