@@ -118,21 +118,22 @@ Si usas configuración JSON explícita en Cursor, la entrada luce así:
 ```json
 "blender": {
   "type": "stdio",
-  "command": "/ruta/absoluta/al/blender-mcp",
+  "command": "/home/USUARIO/.claude/mcp-servers/blender/venv/bin/blender-mcp",
   "args": [],
   "env": {
-    "BLENDER_HOST": "localhost",
-    "BLENDER_PORT": "9876"
+    "BLENDER_MCP_HOST": "localhost",
+    "BLENDER_MCP_PORT": "9876",
+    "BLENDER_PATH": "/home/USUARIO/.local/bin/blender"
   }
 }
 ```
 
 Notas importantes:
 
-- usar una **instalación conocida del servidor oficial** de Blender Lab
-- no asumir que `uvx blender-mcp` apunta al proyecto oficial: hay forks comunitarios con nombres parecidos
-- `BLENDER_HOST` y `BLENDER_PORT` deben coincidir con el add-on dentro de Blender
-- si Blender corre en Windows y Cursor en WSL, `localhost` no cruza namespaces; en ese caso expón el add-on en Blender y apunta `BLENDER_HOST` a la IP del host Windows
+- instalar con `bash servers/blender/install.sh --addon`, que fija el commit y las dependencias
+- `uvx blender-mcp` **no** es el oficial: en PyPI ese nombre instala `mcp-for-blender`, otro proyecto
+- las variables son `BLENDER_MCP_HOST` y `BLENDER_MCP_PORT`; con `BLENDER_HOST` y `BLENDER_PORT` el servidor usa los valores por defecto sin avisar
+- si Blender corre en Windows y Cursor en WSL, `localhost` no cruza namespaces; en ese caso expón el add-on en Blender y apunta `BLENDER_MCP_HOST` a la IP del host Windows
 
 Guía completa: `guides/mcp-blender.md`.
 

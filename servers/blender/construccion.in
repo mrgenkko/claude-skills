@@ -1,0 +1,2 @@
+# Con qué se construye el paquete del servidor: va al bloqueo para que tampoco se baje sin hash.
+setuptools>=68.0

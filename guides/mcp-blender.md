@@ -1,171 +1,134 @@
 # Guía: MCP oficial de Blender Lab
 
-## ¿Qué hace este MCP?
+## ¿Qué hace?
 
-Conecta el agente con una sesión local de **Blender** mediante el **MCP oficial de Blender Lab**.
-Sirve para inspeccionar escenas, consultar documentación de la API de Python de Blender y operar sobre la escena desde un cliente MCP compatible.
-
-Esta guía documenta el flujo **oficial** de Blender Lab, no los forks comunitarios que usan nombres parecidos como `blender-mcp`.
-
-## Artefactos oficiales
-
-Proyecto oficial:
-
-- Página del proyecto: [Blender Lab — MCP Server](https://www.blender.org/lab/mcp-server/)
-- Código fuente: `bpype/blender_mcp`
-- Releases: `projects.blender.org/lab/blender_mcp/releases`
-
-En los releases oficiales aparecen normalmente estos artefactos:
-
-| Artefacto | Uso |
-|-----------|-----|
-| `blender-<version>.mcpb` | Bundle para clientes que soportan importación directa de `.mcpb` |
-| `mcp-<version>.zip` | Paquete del servidor MCP para instalación manual / stdio |
-| Add-on / extensión de Blender Lab | Parte que corre dentro de Blender y expone el bridge TCP |
-
-## Tipo de conexión
+Conecta el agente con **Blender**: ejecutar Python con todo `bpy`, resumir un `.blend`, mirar la escena y consultar
+la documentación de la API y del manual, que vienen incluidas y no necesitan red. Es el servidor de Blender Lab
+(`projects.blender.org/lab/blender_mcp`, GPL-3.0-or-later).
 
 ```text
-Agente (Cursor / Claude Code)
-    <-stdio o bundle->  servidor MCP oficial `blender-mcp`
-    <-TCP->             add-on oficial de Blender Lab
-    -> bpy / escena activa de Blender
+Agente (Claude Code)
+    <-stdio->  blender-mcp   (~/.claude/mcp-servers/blender/venv/bin/blender-mcp)
+    <-TCP->    add-on «MCP» dentro de Blender   (localhost:9876)
 ```
 
-El add-on dentro de Blender expone un socket TCP con `host` y `port` configurables.
-El servidor MCP del cliente se conecta a ese socket.
+Probado el 2026-12-23 en Ubuntu 26.04 con Blender 5.2.5 LTS, sin ventana. No hace ninguna conexión a internet, no
+tiene telemetría y no cuesta nada.
 
-## Diferencia importante con los forks comunitarios
+Cómo trabajar con él (las cuatro formas, los límites, las reglas duras) está en la skill `/blender`, que cada
+proyecto extiende con su hija `blender-<pieza>`: `.claude/skills/blender/SKILL.md`.
 
-Hay varios proyectos comunitarios publicados como `blender-mcp` o con nombres muy parecidos.
-Algunos añaden features útiles, pero también cambian tools, comportamiento y superficie de seguridad.
+## No es `uvx blender-mcp`
 
-Para este repo:
+En PyPI, `blender-mcp` es **otro proyecto**: hoy un paquete puente que instala `mcp-for-blender`, de un mantenedor
+individual, «not affiliated with Blender Foundation». Lo tuvimos registrado hasta el 2026-12-23 y se quitó:
 
-- usar siempre releases o código fuente de **Blender Lab**
-- no asumir que `uvx blender-mcp` apunta al proyecto oficial
-- si instalas un ejecutable `blender-mcp`, verificar su procedencia antes de registrarlo en Cursor o Claude Code
+| | Oficial (este) | `mcp-for-blender` |
+|---|---|---|
+| Blender sin ventana (`blender -b`) | Sí | No: su add-on se niega a arrancar |
+| Red | Ninguna | Manda un registro a un servidor del autor en cada arranque, salvo `DISABLE_TELEMETRY=true` |
+| Costo | Ninguno | Generación y render en la nube de pago, sin confirmación en el código |
+| Versión | Fijada por commit | Sin etiquetas; 15 versiones en diciembre de 2026 |
+| Lo que añade | — | Poly Haven, generación 3D, vista de varios ángulos, chequeo de malla |
 
-Una señal de alerta: si el servidor muestra referencias a `Poly Haven`, `Rodin`, `telemetry` o tools no mencionadas en Blender Lab, probablemente estás usando un fork comunitario y no el servidor oficial.
+Lo que añade ya lo cubrimos por otro lado: generación con el MCP `meshy`, Poly Haven con su API pública, y el chequeo
+de malla son veinte líneas de `bmesh` que corren igual con `execute_blender_code` o con `blender -b`.
 
-## Instalación del lado Blender
+## Instalar
 
-1. Instalar y habilitar el add-on / extensión oficial de Blender Lab en Blender
-2. Abrir las preferencias del add-on
-3. Configurar:
-   - `Host`: normalmente `localhost` si Blender y el cliente MCP corren en el mismo sistema / namespace
-   - `Port`: normalmente `9876`
-   - `Auto Start`: opcional
-4. Confirmar en Blender que el servidor está corriendo
+```bash
+bash servers/blender/install.sh           # el servidor
+bash servers/blender/install.sh --addon   # además, el add-on dentro de Blender
+```
 
-Si Blender y el cliente MCP no comparten el mismo `localhost` (por ejemplo Blender en Windows y Claude Code en WSL), `localhost` no basta. Ver la sección de WSL más abajo.
+El instalador baja el repositorio en un **commit fijado**, comprueba que sea ese, e instala las dependencias de Python
+desde `servers/blender/requirements.lock`, con hash de cada paquete, incluido el `setuptools` con que se construye
+el servidor. El add-on se construye de ese mismo commit, no se
+baja de un repositorio de extensiones. Queda en `~/.config/blender/<versión>/extensions/user_default/mcp/`.
 
-## Instalación del lado cliente
+**Subir de versión:** cambiar `COMMIT` en `install.sh`, regenerar el bloqueo y volver a probar.
 
-Hay dos rutas válidas:
+```bash
+uv pip compile ~/.claude/mcp-servers/blender/src/mcp/pyproject.toml servers/blender/construccion.in \
+  --universal --python-version 3.11 --generate-hashes --no-header --no-annotate -o servers/blender/requirements.lock
+```
 
-### Opción A: bundle `.mcpb`
+Las extensiones viven en la carpeta de cada versión de Blender: al pasar de 5.2 a 5.3, comprobar que el add-on siga
+ahí y, si no, volver a correr `install.sh --addon`.
 
-Si el cliente soporta importación de bundles MCP, usar `blender-<version>.mcpb` desde el release oficial.
+## Registrar en un proyecto
 
-### Opción B: stdio explícito
-
-Si el cliente necesita un proceso stdio local, instalar el servidor oficial desde el release `mcp-<version>.zip` o desde el código fuente oficial y asegurarte de obtener un ejecutable local `blender-mcp`.
-
-Este repo **no automatiza todavía** la instalación del MCP de Blender Lab.
-La recomendación es mantener una instalación fija y conocida en disco, igual que con otros MCPs del ecosistema.
-
-## Registro en Cursor
-
-Archivo: `~/.cursor/mcp.json`
-
-Ejemplo si ya tienes un ejecutable oficial `blender-mcp` instalado localmente:
+No va en `mcps.json` ni pasa por `add-mcp-to-project.py`: se registra en `~/.claude.json`, dentro del proyecto.
 
 ```json
 "blender": {
   "type": "stdio",
-  "command": "/ruta/absoluta/al/blender-mcp",
+  "command": "/home/USUARIO/.claude/mcp-servers/blender/venv/bin/blender-mcp",
   "args": [],
   "env": {
-    "BLENDER_HOST": "localhost",
-    "BLENDER_PORT": "9876"
+    "BLENDER_MCP_HOST": "localhost",
+    "BLENDER_MCP_PORT": "9876",
+    "BLENDER_PATH": "/home/USUARIO/.local/bin/blender"
   }
 }
 ```
 
-Notas:
+Las variables son `BLENDER_MCP_HOST` y `BLENDER_MCP_PORT`. Con `BLENDER_HOST` y `BLENDER_PORT`, que son las del otro
+proyecto, el servidor usa los valores por defecto sin avisar. `BLENDER_PATH` es el Blender que abren las tools `_for_cli`.
 
-- usar **ruta absoluta** al ejecutable instalado
-- mantener `BLENDER_HOST` y `BLENDER_PORT` alineados con el add-on de Blender
-- si importas un `.mcpb`, seguir el flujo del cliente y no duplicar otra entrada stdio para el mismo servidor
+## Tres formas de usarlo
 
-Tras editar el archivo o importar el bundle: recargar la ventana de Cursor y verificar el estado en `Settings -> MCP`.
+| Forma | Qué hace falta | Para qué |
+|---|---|---|
+| Sin Blender abierto | Nada más que el registro | Las tools `*_for_cli` abren un `.blend` sin ventana, corren y cierran: resumir un archivo, un script corto |
+| Blender sin ventana, atendiendo | `blender --online-mode --background archivo.blend --command blender_mcp` | Varias órdenes seguidas sobre la misma escena, sin interfaz. Sin capturas de pantalla |
+| Blender con ventana | Arrancarlo con `--online-mode`, o marcar «Allow Online Access» en Preferencias | Explorar y operar la escena que tienes delante, con capturas |
 
-## Registro en Claude Code (VSCode)
+`--online-mode` vale para ese arranque; la preferencia es global de Blender. Sin una de las dos, el add-on no abre el
+puerto y casi no avisa. La tercera forma no está probada aquí con GNOME/Wayland.
 
-La extensión VSCode de Claude Code no lee `~/.cursor/mcp.json`.
-Registrar el servidor en `~/.claude.json` bajo `projects["/ruta/absoluta"]["mcpServers"]`.
+Para dos Blender a la vez: `--port` distinto en cada uno y un registro por puerto (`blender-2`, con su `BLENDER_MCP_PORT`).
 
-Ejemplo:
+## Tools
 
-```json
-"blender": {
-  "type": "stdio",
-  "command": "/ruta/absoluta/al/blender-mcp",
-  "args": [],
-  "env": {
-    "BLENDER_HOST": "localhost",
-    "BLENDER_PORT": "9876"
-  }
-}
-```
+| Grupo | Tools |
+|---|---|
+| Python | `execute_blender_code` (en el Blender conectado), `execute_blender_code_for_cli` (sobre un `.blend`, sin ventana) |
+| Resumen del archivo | `get_blendfile_summary_datablocks`, `_missing_files`, `_of_linked_libraries`, `_path_info`, `_usage_guess`, cada una con su `_for_cli` |
+| Objetos | `get_objects_summary`, `get_object_detail_summary` |
+| Ver | `get_screenshot_of_area_as_image`, `get_screenshot_of_window_as_image`, `get_screenshot_of_window_as_json` |
+| Moverse por la interfaz | `jump_to_tab_by_name`, `jump_to_tab_by_space_type`, `jump_to_view3d_object_by_name`, `jump_to_view3d_object_data_by_name` |
+| Render | `render_viewport_to_path`, `render_thumbnail_to_path` |
+| Documentación | `get_python_api_docs`, `search_api_docs`, `search_manual_docs` |
 
-De momento `tools/add-mcp-to-project.py` no gestiona Blender Lab, porque ese script está orientado a los MCPs Python definidos en `config/mcps.json`.
-Blender se registra manualmente, igual que Lottie.
+Son 26. El código que se manda arranca cada vez con las variables limpias: hay que importar `bpy` y dejar la respuesta
+en un diccionario llamado `result`.
 
-## Caso mixto Windows + WSL
+## Trampas conocidas
 
-Si Blender corre en **Windows** y Cursor / Claude Code corren en **WSL**, el `localhost` del cliente MCP no apunta al `localhost` del proceso de Blender.
+- **Ejecuta lo que le manden, sin barreras.** Solo bloquea salir de Blender y restablecer preferencias; su propio
+  código dice que «no es realmente un sandbox». El puerto local no tiene autenticación. No usar `--transport http`.
+- **Las tools de render ignoran la ruta pedida** y escriben en la carpeta temporal de Blender; es a propósito. Para un
+  render con ruta, `execute_blender_code` fijando `scene.render.filepath`, o `blender -b --python`.
+- **Corta a los 300 s** (120 s en las `_for_cli`) aunque Blender siga trabajando. Los renders largos van por `blender -b`.
+- **`get_objects_summary` no tiene límite** y desborda el contexto en escenas grandes. Ahí, `execute_blender_code` con
+  un filtro propio.
+- **La búsqueda de documentación va por palabras clave**, no por frases: `is_manifold` encuentra; «non manifold edges
+  bmesh» no devolvió nada.
+- **Un error del código vuelve como respuesta correcta** con `"status": "error"` adentro: hay que leer el cuerpo.
+- **El proyecto está casi detenido:** sin cambios de código desde septiembre de 2026. Por eso va fijado.
 
-En ese caso:
+## Fallas
 
-1. En Blender, cambiar el `Host` del add-on a una dirección que acepte conexiones desde WSL, por ejemplo `0.0.0.0`
-2. Mantener el `Port` en `9876` o el que hayas elegido
-3. En el cliente MCP, establecer `BLENDER_HOST` a la IP del host Windows visible desde WSL
-4. Reiniciar Blender y el cliente MCP
+| Síntoma | Causa |
+|---|---|
+| `Cannot connect to Blender at localhost:9876` | No hay un Blender atendiendo: arrancarlo con `--online-mode`, o usar las tools `_for_cli` |
+| El add-on está, pero el puerto no abre | Blender arrancó sin `--online-mode` y sin «Allow Online Access» |
+| El MCP arranca y no ve Blender | Variables mal escritas (`BLENDER_HOST` en vez de `BLENDER_MCP_HOST`) o puerto distinto |
+| Una tool `_for_cli` falla al abrir Blender | `BLENDER_PATH` no apunta al ejecutable |
+| Aparecen tools como `generate_3d` o `render_cloud` | Es el otro servidor: el registro apunta a `uvx blender-mcp` |
 
-En muchas instalaciones WSL2, la IP del host Windows coincide con el `nameserver` de `/etc/resolv.conf`, pero conviene verificarlo en tu entorno antes de fijarlo en la configuración.
+## Quitar
 
-## Comprobar que funciona
-
-1. Asegurar que Blender está abierto y el add-on oficial indica que el bridge está activo
-2. Reiniciar Cursor o Claude Code después de registrar el MCP
-3. Hacer una prueba simple en el agente:
-   - "lista los objetos de la escena"
-   - "describe la escena actual de Blender"
-   - "consulta documentación de `bpy.types.Object`"
-
-## Troubleshooting
-
-| Síntoma | Acción |
-|---------|--------|
-| `Connection refused` | Blender no está escuchando, el `host`/`port` no coincide, o el cliente intenta llegar a un `localhost` distinto |
-| El MCP arranca pero no ve Blender | Revisar `BLENDER_HOST`, `BLENDER_PORT` y el estado del add-on en Blender |
-| Cursor / Claude cargan otro `blender-mcp` | Verificar la procedencia del ejecutable; evitar asumir que cualquier paquete con ese nombre es el oficial |
-| Blender en Windows, cliente en WSL | No usar `localhost` en ambos lados; exponer el add-on y apuntar al host Windows desde WSL |
-| Cambiaste la config y nada pasó | Reiniciar Blender y recargar la ventana de Cursor / Claude Code |
-
-## Requisitos
-
-- Blender 5.1+ con el add-on / extensión oficial de Blender Lab
-- Cliente MCP compatible con `.mcpb` o con procesos `stdio`
-- Instalación local conocida del servidor oficial si se usa la ruta stdio
-
-## Dónde está configurado
-
-| Herramienta | Alcance | Archivo / artefacto |
-|-------------|---------|---------------------|
-| **Cursor IDE** | Global o por proyecto | `~/.cursor/mcp.json` o importación del `.mcpb` |
-| **Claude Code VSCode** | Por proyecto | `~/.claude.json` -> `projects[...]` |
-| **Blender** | Sesión / usuario | preferencias del add-on oficial |
-| **Release oficial** | Usuario | `blender-<version>.mcpb` o `mcp-<version>.zip` |
+Borrar la entrada `blender` del proyecto en `~/.claude.json`, `~/.claude/mcp-servers/blender/` y, en Blender,
+`blender -c extension remove mcp`.

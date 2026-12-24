@@ -24,6 +24,7 @@ Mrgenkko Skills/
 │   ├── mcp-launch.py            ← lanzador: lee las claves del llavero al arrancar cada MCP
 │   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
 ├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
+│   ├── blender/                 ← MCP oficial de Blender Lab, commit y dependencias fijados · install.sh, requirements.lock
 │   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
 │   ├── computer-use-android/    ← el celular real por ADB (conexión, pantalla, Chrome por DevTools) · server.py, requirements.txt, install.sh
 │   ├── computer-use-linux/      ← control del escritorio real (binario de terceros fijado) · server.py (filtro), install.sh
@@ -38,11 +39,14 @@ Mrgenkko Skills/
 │   └── webprobe/                ← diagnóstico de landings (Playwright) · server.py, requirements.txt,
 │                                   install.sh, fix-webkit-libs-ubuntu26.sh
 ├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
+│   ├── _comun/                  ← familia.py e hijas.md: el contrato madre-hija que comparten meshy y blender
+│   ├── blender/                 ← SKILL.md (madre), hija.py, plantilla-hija.md, scripts/ (salud.py, control.py), referencia/
 │   ├── codex-chat/              ← SKILL.md
 │   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
 │   ├── computer-use-android/    ← SKILL.md (reglas para manejar el celular)
 │   ├── computer-use-linux/      ← SKILL.md (reglas para manejar el escritorio)
 │   ├── mcp-project/             ← SKILL.md
+│   ├── meshy/                   ← SKILL.md (madre), hija.py, plantilla-hija.md, scripts/, referencia/
 │   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
 ├── tests/                       ← test_*.py (unittest discover -s tests); el CI corre en Linux/macOS/Windows
 └── guides/
@@ -54,8 +58,8 @@ Mrgenkko Skills/
     ├── mcp-computer-use-android.md ← el celular real por ADB: instalar, permisos, Wi-Fi, fallas
     ├── mcp-computer-use-linux.md ← control del escritorio real: instalar, permisos, fallas
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
-    └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
-        mcp-ssh.md · mcp-webprobe.md
+    └── mcp-gh.md · mcp-lottie-creator.md · mcp-meshy.md · mcp-modal.md · mcp-pixelorama.md
+        mcp-redis.md · mcp-ssh.md · mcp-webprobe.md
 ```
 
 ---
@@ -181,6 +185,8 @@ Claude Code descubre la skill a través del enlace (verificado). El enlace apunt
 | `/computer-use-android` | Reglas y flujo para manejar el celular real con el MCP `computer-use-android`: `prepare` siempre primero (pantalla despierta, USB o Wi-Fi), probar páginas en el Chrome del celular, qué no se mira (chats, notificaciones, claves) y qué no se acepta (PIN, diálogos de permisos) |
 | `/computer-use-linux` | Reglas y flujo para manejar el escritorio real con el MCP `computer-use-linux`: qué ventanas no se miran (secretos), qué diálogos no se pulsan (permisos) y cómo escribir tildes con el teclado `latam` |
 | `/prosa` | Mide y gatea la densidad de prosa del código (LAIT-DEC-445: techo 25 %, objetivo 15 %), con dos varas opcionales y `--solo-prosa` para verificar podas. Un solo medidor para Python, TS/JS, Go, C/C++, shell, CMake, Dockerfile y HTML, configurado por el `.prose-check.toml` de cada repo. Script: `.claude/skills/prosa/prose_check.py` |
+| `/blender` | Skill **madre** para Blender 5.2: las cuatro formas de trabajar (consola con `blender -b`, MCP sin Blender abierto, MCP con Blender sin ventana, MCP con ventana), los límites del MCP oficial (corta a los 300 s, el render ignora la ruta), reglas duras y las trampas de la API verificadas en 5.2.5. Trae `scripts/salud.py` (inventario, mallas, pesos y escalas de un `.blend`, con `--estricto` como gate) y `scripts/control.py` (imagen de control con cámara, luz y mundo propios, en CPU). Cada proyecto la extiende con una **hija** `blender-<pieza>` (convenciones de escena, render, rutas, cadena). Guía: `guides/mcp-blender.md` |
+| `/meshy` | Skill **madre** para Meshy (MCP `meshy`): qué herramienta para qué y cuánto cuesta, del diseño en 2D al 3D, descarga, y retoque del `.glb` aquí sin gastar créditos (`scripts/inspecciona.py`, `mapa.py`, `glb.py`). Cada proyecto la extiende con una **hija** `meshy-<pieza>` propia (estilo, presupuesto, rutas, cadena), que se crea y se revisa con `hija.py`. Guía: `guides/mcp-meshy.md` |
 | `/mcp-project` | Agrega, actualiza o elimina MCPs por proyecto en Claude Code y Codex |
 
 ---
@@ -271,15 +277,13 @@ Instalación: `bash servers/lottie/install.sh`
 MCP oficial de Blender Lab para conectar un cliente MCP con una sesión local de Blender.
 Usa un add-on dentro de Blender y un servidor MCP local que se comunica por `stdio` hacia el cliente y por TCP hacia Blender.
 
-No va en `mcps.json` ni en `add-mcp-to-project.py`; se registra manualmente porque depende del artefacto oficial instalado (`.mcpb` o ejecutable local `blender-mcp`).
+Ejecuta Python con todo `bpy`, resume un `.blend`, mira la escena y consulta la documentación de la API sin red. Funciona con Blender abierto, con Blender sin ventana (`--background --command blender_mcp`) y sin Blender abierto (tools `*_for_cli`). Sin telemetría ni costos.
 
-| Contexto | Configuración |
-|----------|----------------|
-| **Cursor** (todos los workspaces o por proyecto) | `~/.cursor/mcp.json` o importación del bundle oficial `.mcpb` |
-| **Claude Code VSCode** | `~/.claude.json` por proyecto |
-| **Blender** | add-on / extensión oficial de Blender Lab con host y puerto configurados |
+**No es `uvx blender-mcp`**: ese nombre en PyPI es otro proyecto (`mcp-for-blender`), con telemetría y generación de pago, que no funciona sin ventana.
 
-Guía completa: `guides/mcp-blender.md`
+No va en `mcps.json` ni en `add-mcp-to-project.py`: se registra a mano en `~/.claude.json`, con `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT` y `BLENDER_PATH`.
+
+Instalación: `bash servers/blender/install.sh --addon` (commit fijado y dependencias con hash) · Guía: `guides/mcp-blender.md`
 
 ### codex (`servers/codex/server.py`)
 
@@ -324,5 +328,5 @@ La configuración por proyecto se guarda en `~/.claude.json` (también fuera del
         ├── ssh/server.py        ← servidor SSH activo
         ├── codex/server.py      ← modelos de ChatGPT vía Codex CLI
         ├── lottie/             ← npm: @lottiefiles/creator-mcp (node_modules/…/dist/index.mjs)
-        └── blender/            ← instalación local del servidor MCP oficial (si usas stdio en vez de `.mcpb`)
+        └── blender/            ← MCP oficial de Blender Lab: src/ (commit fijado) y venv/bin/blender-mcp
 ```

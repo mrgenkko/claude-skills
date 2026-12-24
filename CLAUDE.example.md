@@ -23,6 +23,7 @@ Skills/
 │   ├── mcp-launch.py            ← lanzador: lee las claves del llavero al arrancar cada MCP
 │   └── secret_refs.py           ← referencias keyring:<id> y ruta de config/mcps.json (compartido)
 ├── servers/                     ← fuente de cada MCP; install.sh lo copia a ~/.claude/mcp-servers/
+│   ├── blender/                 ← MCP oficial de Blender Lab, commit y dependencias fijados · install.sh, requirements.lock
 │   ├── codex/                   ← modelos de ChatGPT vía Codex CLI · server.py, install.sh
 │   ├── computer-use-android/    ← el celular real por ADB (conexión, pantalla, Chrome por DevTools) · server.py, requirements.txt, install.sh
 │   ├── computer-use-linux/      ← control del escritorio real (binario de terceros fijado) · server.py (filtro), install.sh
@@ -37,11 +38,14 @@ Skills/
 │   └── webprobe/                ← diagnóstico de landings (Playwright) · server.py, requirements.txt,
 │                                   install.sh, fix-webkit-libs-ubuntu26.sh
 ├── .claude/skills/              ← cada skill lleva su script; se enlazan a otros proyectos con ln -s
+│   ├── _comun/                  ← familia.py e hijas.md: el contrato madre-hija que comparten meshy y blender
+│   ├── blender/                 ← SKILL.md (madre), hija.py, plantilla-hija.md, scripts/ (salud.py, control.py), referencia/
 │   ├── codex-chat/              ← SKILL.md
 │   ├── codex-imagegen/          ← SKILL.md, codex-imagegen.py
 │   ├── computer-use-android/    ← SKILL.md (reglas para manejar el celular)
 │   ├── computer-use-linux/      ← SKILL.md (reglas para manejar el escritorio)
 │   ├── mcp-project/             ← SKILL.md
+│   ├── meshy/                   ← SKILL.md (madre), hija.py, plantilla-hija.md, scripts/, referencia/
 │   └── prosa/                   ← SKILL.md, prose_check.py (medidor único de densidad de prosa)
 ├── tests/                       ← test_*.py (unittest discover -s tests); el CI corre en Linux/macOS/Windows
 └── guides/
@@ -53,8 +57,8 @@ Skills/
     ├── mcp-computer-use-android.md ← el celular real por ADB: instalar, permisos, Wi-Fi, fallas
     ├── mcp-computer-use-linux.md ← control del escritorio real: instalar, permisos, fallas
     ├── mcp-blender.md · mcp-codex.md · mcp-databases.md · mcp-figma.md · mcp-gcloud.md
-    └── mcp-gh.md · mcp-lottie-creator.md · mcp-modal.md · mcp-pixelorama.md · mcp-redis.md
-        mcp-ssh.md · mcp-webprobe.md
+    └── mcp-gh.md · mcp-lottie-creator.md · mcp-meshy.md · mcp-modal.md · mcp-pixelorama.md
+        mcp-redis.md · mcp-ssh.md · mcp-webprobe.md
 ```
 
 ## MCPs activos
