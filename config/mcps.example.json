@@ -112,6 +112,8 @@
       "type": "computer-use-linux",
       "hide_typed_text": true,
       "persist_portal_grants": false,
+      "auto_apps": [],
+      "blocked_apps": [],
       "timeout_ms": 180000
     },
     {
@@ -121,6 +123,8 @@
       "prefer": "usb",
       "allow_shell": false,
       "blocked_packages": [],
+      "default_profile": "desarrollo",
+      "trusted_hosts": [],
       "timeout_ms": 180000
     }
   ]

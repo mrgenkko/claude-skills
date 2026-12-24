@@ -4,16 +4,20 @@ Binario de terceros (Rust, MIT): <https://github.com/agent-sh/computer-use-linux
 **0.7.73**, en `~/.claude/mcp-servers/computer-use-linux/`. Maneja mouse, teclado y ventanas del equipo
 en el que corre, también en Wayland. Reglas de uso: skill `/computer-use-linux`.
 
-Claude no habla con el binario sino con `server.py`, un filtro nuestro que va delante:
+Claude no habla con el binario sino con `server.py` (0.1.2), un filtro nuestro que va delante:
 
-- Reemplaza `command_line` por `[oculto]`. El binario la incluye por cada terminal abierta en
-  `list_windows`, `focused_window`, `get_app_state` y otras, y ahí puede haber claves. La tapa
-  también dentro de cadenas con JSON, el formato en que el `doctor` devuelve la lista de ventanas.
-- Bloquea `list_apps` (argumentos de todos los procesos), `run_batch` (varias acciones con una sola
-  confirmación), `run_shell` y el REPL (`js`, `js_reset`).
+- **Tapa lo que parece una credencial** en todo lo que devuelve el binario. `command_line`, que viene
+  por cada terminal abierta, sale como `[oculto]`. Títulos de ventana y textos del árbol pasan por los
+  mismos patrones que el MCP del celular: una URL con `code=`, `state=` o `token=`, un `Bearer`, un
+  JWT, un `clave=valor`. Se agregó tras ver el `code` de un callback de OAuth en el título de una
+  pestaña.
+- **Decide por perfil de uso** qué apps se pueden operar sin preguntar (sección «Perfiles»).
+- Bloquea `list_apps` (argumentos de todos los procesos), `run_batch` (varias acciones juntas, sin
+  pasar una por una por el perfil), `run_shell` y el REPL (`js`, `js_reset`).
 - Descarta las variables `COMPUTER_USE_LINUX_*` heredadas, que podrían encender `run_shell`.
 
-No tapa títulos de ventana, texto del árbol ni capturas: de eso se ocupan las reglas de la skill.
+No tapa lo que no parezca una credencial ni el contenido de las capturas: de eso se ocupan las reglas
+de la skill.
 
 Se eligió sobre NVIDIA NOCA (dic-2026) porque el controlador de NOCA 0.0.1 no soporta Wayland y NOCA no
 expone un servidor MCP.
@@ -41,27 +45,104 @@ primera queda en `~/.claude/mcp-servers/computer-use-linux/gnome-antes.txt`.
 |---|---|---|
 | `hide_typed_text` | `true` | El aviso en pantalla no muestra lo que se escribe |
 | `persist_portal_grants` | `false` | `true` guarda lo autorizado en el portal (teclado, portapapeles y puntero) en `~/.local/state/computer-use-linux/`; en `false`, GNOME pregunta en cada arranque del MCP |
+| `auto_apps` | `[]` | Apps que se operan sin pedir el perfil, por `app_id` o `wm_class` o una parte (`"pixelorama"`). Para las que no manejan nada privado |
+| `blocked_apps` | `[]` | Apps que ni se leen ni se operan, con comodines (`"*mibanco*"`). Se suman a los gestores de claves |
+| `default_profile` | `"lectura"` | `"escritorio"` arranca con todo habilitado y no pregunta nunca |
+
+## Perfiles de uso
+
+El filtro decide qué pasa según el perfil activo, así que Claude Code no pregunta en cada clic.
+
+| Perfil | Cómo se obtiene | Qué cubre |
+|---|---|---|
+| `lectura` | es el inicial, no pregunta | `doctor`, `list_windows`, `focused_window`, y `get_app_state` / `get_tree_page` de una ventana nombrada que no sea una terminal ni el editor |
+| `apps` | una aprobación por sesión, nombrando las apps | Todas las acciones y la captura de ventana sobre esas apps (y las de `auto_apps`). Otra app pide otra aprobación, que se suma |
+| `escritorio` | una aprobación por sesión | Cualquier app, la captura de pantalla entera, y mirar el contenido de una terminal o del editor |
+
+Cuando una acción cae fuera del perfil, el filtro la rechaza diciendo qué pedir. El agente llama a
+`profile` con el motivo, y **ese es el único aviso que ve el usuario**; vale hasta que termina la
+sesión. `profile` y `reveal` son tools del filtro, no del binario, y van marcadas
+(`anthropic/requiresUserInteraction`) para que Claude Code pregunte siempre, igual que las tres de
+configuración (`setup_accessibility`, `setup_window_targeting`, `reset_portal_session`).
+
+Tres límites que no dependen del perfil:
+
+- **Toda acción y toda lectura dicen sobre qué ventana.** Vale `window_id`, `pid`, `app_id` o
+  `wm_class`, también cuando la llamada nombra un elemento: un `element_index` o un `snapshot_id`
+  solos no alcanzan, porque sin ventana el teclado va a la que tenga el foco. Por título, por
+  coordenadas sueltas o con el foco actual se rechaza. Los campos de terminal (`tty`, `terminal_*`)
+  y `browser_tab` no se aceptan: el binario los combina con otros destinos a su manera.
+- **Los atajos del escritorio no se mandan.** `press_key` rechaza Super, Ctrl+Alt y los de Alt que
+  toma GNOME Shell (Alt+F2 abre «Ejecutar un comando», Alt+Tab cambia de ventana): con una app
+  cualquiera aprobada alcanzaban para salir de ella.
+  La app tiene que estar en el último `list_windows`, y se elige en el orden del binario (`window_id`,
+  `pid`, `app_id`, `wm_class`): al binario le llega solo ese campo. Un elemento (`element_index`,
+  `element_identifier`, `name`…) tiene que ser de la misma app que la ventana de destino.
+- **Un punto tiene que quedar atado a la ventana.** `click` y `scroll` por coordenadas piden
+  `relative: true` (el punto medido desde la esquina de la captura de esa ventana, y dentro de su
+  tamaño) o `delivery: "background"`, donde el binario exige que caiga sobre ella. En píxeles del
+  escritorio podría caer en la terminal de al lado o en el «Permitir» del editor. `drag` con la
+  entrega normal ignora la ventana de destino: solo pasa con `delivery: "background"`.
+- **Terminales y el editor donde corre el agente no se operan nunca.** Escribir en una terminal
+  saltea los permisos de Bash, y en VSCode el agente se aprobaría sus propios avisos. Mirar su
+  contenido pide `escritorio`: es donde más fácil hay una clave a la vista (un `cat .env`, un archivo
+  abierto). Se reconocen por la marca `terminal` de `list_windows` y por nombre (`code`, `cursor`,
+  `ptyxis`…).
+- **Las apps de claves ni se leen**: KeePassXC, Bitwarden, 1Password, Contraseñas y claves, el
+  diálogo del llavero y los de polkit, más las de `blocked_apps`.
+
+## Credenciales: tapadas, y a pedido
+
+Todo texto que sale del server pasa por un tapado: lo que parece una credencial se reemplaza por
+`[oculto:tipo#n]`. Reconoce cabeceras `Authorization` y `Cookie`, `Bearer`, URLs con usuario y clave,
+JWT, parámetros de OAuth en una URL (`code`, `state`, `access_token`…), pares `clave=valor` cuyo nombre
+las delata (`password`, `secret`, `token`, `api_key`, `*_KEY`…), prefijos conocidos (`ghp_`, `sk-`,
+`sk_live_`, `AKIA`, `ya29.`…), bloques de clave privada y tiras largas que mezclan minúsculas,
+mayúsculas y dígitos. No toca ids de pestañas, hashes, rutas ni literales como `false`.
+
+El valor queda en memoria del proceso, y **solo vuelve con `reveal`**, que pregunta al usuario en cada
+llamada, con cualquier perfil:
+
+- `to: "file"` (por defecto) lo escribe en ``~/.local/state/computer-use-linux/revelados/`` con permisos 0600 y devuelve la ruta. El
+  valor no aparece en la conversación: se usa desde un script que lo lee del archivo.
+- `to: "chat"` lo muestra. Solo si el usuario pidió verlo.
+
+Una captura no se puede tapar: `screenshot` se niega sobre una ventana cuyo título traía una credencial,
+y sobre la pantalla entera si esa ventana o una app de claves están a la vista. Su árbol sí se lee,
+tapado. `screenshot_after` pasa por las mismas reglas, y `get_app_state` llega sin imagen cuando
+`screenshot` sobre esa ventana no pasaría (en `lectura`, siempre). Los
+identificadores que el agente tiene que devolver tal cual (`object_ref`, `snapshot_id`) no se tocan.
+Cuando un árbol no entra en la respuesta, el binario lo vuelca a un archivo con el texto crudo: el
+filtro no entrega esa ruta y manda a paginar con `get_tree_page`, que sí pasa por el tapado.
+
+Lo que el tapado no alcanza, y por eso queda en las reglas de la skill: una credencial sin forma
+reconocible (un código de 6 dígitos de un SMS, una clave en hexadecimal sin nombre) y cualquier cosa
+dentro de una imagen.
+
+### Qué se probó en el escritorio real
+
+Contra el binario 0.7.73, con el filtro instalado: lecturas, tapado de títulos y de `command_line`,
+`reveal` a archivo sobre una credencial real y todos los rechazos de esta guía (28 comprobaciones).
+**No se probó una acción aprobada** (un clic con `relative: true`, un `drag` con
+`delivery: "background"`, `screenshot_after`): pasan por el filtro en los tests con el binario falso,
+pero cómo responde el binario real a esas formas está por verse en el primer uso.
 
 ## Permisos en Claude Code
 
-El registro no los escribe: van a mano en `.claude/settings.local.json` de cada proyecto. Sin ellos, que se
-pida confirmación depende del modo de permisos de la sesión.
+Con los perfiles alcanza un comodín. Van a mano en `.claude/settings.local.json` de cada proyecto:
 
 ```json
 {"permissions": {
-  "allow": ["mcp__computer-use-linux__doctor", "mcp__computer-use-linux__list_windows",
-            "mcp__computer-use-linux__focused_window", "mcp__computer-use-linux__get_app_state",
-            "mcp__computer-use-linux__get_tree_page"],
-  "ask": ["mcp__computer-use-linux__screenshot", "mcp__computer-use-linux__activate_window",
-          "mcp__computer-use-linux__click", "mcp__computer-use-linux__drag",
-          "mcp__computer-use-linux__move_window", "mcp__computer-use-linux__perform_action",
-          "mcp__computer-use-linux__press_key", "mcp__computer-use-linux__reset_portal_session",
-          "mcp__computer-use-linux__resize_window", "mcp__computer-use-linux__scroll",
-          "mcp__computer-use-linux__set_value", "mcp__computer-use-linux__setup_accessibility",
-          "mcp__computer-use-linux__setup_window_targeting", "mcp__computer-use-linux__type_text"],
+  "allow": ["mcp__computer-use-linux__*"],
+  "ask": ["mcp__computer-use-linux__profile", "mcp__computer-use-linux__reveal",
+          "mcp__computer-use-linux__setup_accessibility",
+          "mcp__computer-use-linux__setup_window_targeting", "mcp__computer-use-linux__reset_portal_session"],
   "deny": ["mcp__computer-use-linux__list_apps", "mcp__computer-use-linux__run_batch"]
 }}
 ```
+
+Las reglas `ask` ganan sobre `allow` y se muestran también en modo auto; repiten lo que el filtro ya
+marca. El bloque anterior, con cada acción en `ask`, sigue funcionando pero pregunta en cada paso.
 
 ## Cómo llega cada acción en GNOME
 
@@ -103,8 +184,10 @@ salto de línea final. Releer con `list_windows`, o mirar `character_count` y `c
 
 El proyecto publica varias versiones por mes y depende casi por completo de una persona. Leer el CHANGELOG,
 cambiar `VERSION` y los dos `SHA_*` en `install.sh`, correrlo con `--setup` y cerrar sesión. Revisar también
-si alguna tool nueva devuelve comandos de procesos con otro nombre de campo: el filtro solo conoce
-`command_line`.
+si alguna tool nueva devuelve comandos de procesos con otro nombre de campo (el filtro solo conoce
+`command_line`) y si las acciones nuevas aceptan `window_id`: una tool que el filtro no conoce se
+trata como acción y pide perfil. Revisar también si aparece un campo de destino nuevo: el filtro quita los que conoce
+(`title`, `window_title`, `app_name_or_bundle_identifier`) y rechaza los de terminal, pero uno nuevo pasaría.
 
 ## Quitar
 

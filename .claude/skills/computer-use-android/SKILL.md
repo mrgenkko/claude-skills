@@ -2,14 +2,14 @@
 name: computer-use-android
 description: Controla el celular Android real del usuario por ADB con el MCP `computer-use-android`; deja la pantalla despierta, conecta por USB o Wi-Fi, abre y depura páginas en el Chrome del celular (consola, métricas de carga, FPS, capturas) y maneja la pantalla (toques, texto, teclas). Úsala cuando el usuario pida probar, depurar o ver algo «en el celular», «en el teléfono», «en Android» o «en el móvil real», conectar el celular por ADB o por Wi-Fi, o comprobar cómo rinde una página en su aparato. Para emular un celular desde la PC va `webprobe`.
 argument-hint: <qué probar o hacer en el celular>
-allowed-tools: mcp__computer-use-android__devices, mcp__computer-use-android__status, mcp__computer-use-android__prepare, mcp__computer-use-android__release, mcp__computer-use-android__wifi, mcp__computer-use-android__reverse, mcp__computer-use-android__ui_tree, mcp__computer-use-android__web_tabs, Read
+allowed-tools: mcp__computer-use-android__devices, mcp__computer-use-android__status, mcp__computer-use-android__prepare, mcp__computer-use-android__release, mcp__computer-use-android__wifi, mcp__computer-use-android__reverse, mcp__computer-use-android__web_tabs, Read
 ---
 
 # computer-use-android · El celular real
 
 Es el teléfono personal del usuario, con sus cuentas, chats y notificaciones. El MCP bloquea las apps
-de claves y tapa lo que parece una credencial, pero no sabe qué más es privado: eso lo cuidan estas
-reglas y los permisos del proyecto.
+de claves, tapa lo que parece una credencial y limita por perfil qué se hace sin preguntar; lo demás
+que sea privado lo cuidan estas reglas.
 
 Guía de instalación, configuración y fallas: `guides/mcp-computer-use-android.md`.
 
@@ -31,6 +31,27 @@ mensaje tal cual (cable, depuración USB, diálogo de autorización).
 MCP. Por Wi-Fi el celular queda conectado para la próxima sesión; `release` con `usb: true` cierra el
 puerto, y va solo si el usuario lo pide y con el cable enchufado.
 
+## Perfiles: preguntar una vez, no en cada paso
+
+Las tools no piden confirmación. Lo que se puede hacer lo decide el perfil activo:
+
+| Perfil | Cubre |
+|---|---|
+| `desarrollo` (inicial) | Conexión y todas las `web_*` en pestañas propias sobre sitios locales o de confianza |
+| `navegador` | Además cualquier sitio, pestañas del usuario y campos de contraseña |
+| `telefono` | Además la pantalla nativa: capturas, árbol, toques, teclas, apps, logcat |
+
+- Si la tarea entra en `desarrollo`, no llamar a `profile`: no hay nada que pedir.
+- Si se sabe de entrada que hace falta más (un sitio publicado, una app nativa), llamar a `profile`
+  **una vez, al empezar**, con el perfil más bajo que alcance y un `reason` que el usuario entienda sin
+  contexto («probar el checkout de lait.com.co en el celular»). Es el único aviso que ve.
+- Si una tool falla pidiendo un perfil, llamar a `profile` y repetirla. No buscar otro camino para
+  evitar el aviso, y no pedir `telefono` «por las dudas».
+- Si el usuario lo rechaza, seguir con lo que cubre el perfil actual y decirle qué quedó sin hacer.
+- `reveal`, `web_eval_external`, `grant` y `shell` preguntan siempre, con cualquier perfil.
+- `web_eval` corre solo en sitios locales o de confianza. En un sitio de afuera, preferir `web_tap`,
+  `web_type`, `web_console` y `web_screenshot`; `web_eval_external` solo si no hay otra forma.
+
 ## Reglas duras
 
 1. **Los secretos no se miran.** Capturas y árbol quedan en el transcript.
@@ -41,6 +62,10 @@ puerto, y va solo si el usuario lo pide y con el cable enchufado.
      esa y el usuario lo haya dicho. Las de claves y billeteras las rechaza el server.
    - Un formulario de login hace que Chrome abra su hoja de contraseñas guardadas, con las cuentas
      del usuario a la vista. No leerla con `ui_tree` ni `screenshot`, no elegir ninguna: `key` back.
+   - Lo que parece una credencial sale como `[oculto:tipo#n]`. No buscarla por otro camino (otra
+     tool, una captura, `adb` o el binario por Bash). `reveal` la devuelve **solo si el usuario pidió
+     ese valor**, y siempre le pregunta: `to: "file"` para usarla por script sin que aparezca en la
+     conversación, `to: "chat"` solo si pidió verla.
    - Si igual aparece un secreto: decirlo de inmediato, sin repetir el valor, y proponer rotarlo.
 2. **Las pestañas del usuario son suyas.** Trabajar en las que abre `web_open`. `web_tabs` con
    `all: true`, y navegar, recargar o cerrar (`web_close`) una pestaña ajena: solo si el usuario la nombró.

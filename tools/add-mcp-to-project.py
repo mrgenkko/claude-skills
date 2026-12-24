@@ -184,6 +184,11 @@ SOLO_LLAVERO = {"cloudflare"}
 # Controlan el equipo o el celular entero: agregarlos pide --only, y a Codex no van
 # porque los permisos allow/ask/deny que los acotan son de Claude Code.
 SOLO_NOMBRADOS = {"computer-use-linux", "computer-use-android"}
+def lista_csv(valor) -> str:
+    """Lista de mcps.json → valor de un flag. Un string suelto se uniría letra por letra."""
+    return ",".join([valor] if isinstance(valor, str) else valor)
+
+
 # Variables que el lanzador necesita para hablar con el Secret Service. Codex
 # filtra el entorno de sus MCP (por eso existe env_vars): hay que pedirlas.
 LAUNCHER_ENV_VARS = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
@@ -617,6 +622,12 @@ def build_mcp_servers(servers_config: list) -> dict:
             # Sin esto GNOME pide autorizar el teclado en cada arranque del MCP.
             if entry.get("persist_portal_grants"):
                 args.append("--persist-portal-grants")
+            # Perfiles de uso: apps que se operan sin pedir el perfil, y apps que ni se leen.
+            for k, flag in (("auto_apps", "--auto-apps"), ("blocked_apps", "--blocked-apps")):
+                if entry.get(k):
+                    args.append(f"{flag}=" + lista_csv(entry[k]))
+            if entry.get("default_profile"):
+                args.append(f"--default-profile={entry['default_profile']}")
 
         elif kind == "computer-use-android":
             # Envuelve `adb`, que el server resuelve por el PATH heredado salvo adb_bin.
@@ -630,13 +641,16 @@ def build_mcp_servers(servers_config: list) -> dict:
                 if entry.get(k):
                     args.append(f"{flag}={entry[k]}")
             # Se suman a las apps de claves que el server ya bloquea (bancos, por ejemplo).
-            bloqueados = entry.get("blocked_packages")
-            if bloqueados:
-                # Un string suelto se uniría letra por letra y no bloquearía nada.
-                args.append("--blocked-packages=" + ",".join([bloqueados] if isinstance(bloqueados, str) else bloqueados))
+            if entry.get("blocked_packages"):
+                args.append("--blocked-packages=" + lista_csv(entry["blocked_packages"]))
             # `adb shell` arbitrario, apagado por defecto (estilo allow_write de gh).
             if entry.get("allow_shell"):
                 args.append("--allow-shell")
+            # Perfiles de uso: con cuál arranca la sesión y qué sitios cuentan como «de desarrollo».
+            if entry.get("default_profile"):
+                args.append(f"--default-profile={entry['default_profile']}")
+            if entry.get("trusted_hosts"):
+                args.append("--trusted-hosts=" + lista_csv(entry["trusted_hosts"]))
 
         else:
             print(f"WARN: tipo desconocido '{kind}' para '{name}', ignorando.")

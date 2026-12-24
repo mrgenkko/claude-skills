@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP computer-use-android: el celular real por ADB. Versión 0.1.0.
+"""MCP computer-use-android: el celular real por ADB. Versión 0.1.1.
 
 Envuelve `adb` con stdlib + mcp (Pillow, si está, achica las capturas). Tres partes:
 conexión (USB o Wi-Fi, pantalla despierta, puentes de puertos), pantalla (árbol de
@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 OCULTO = "[oculto]"
 TMP_UI = "/data/local/tmp/cua-ui.xml"
 SOCKET_CHROME = "chrome_devtools_remote"
@@ -53,14 +53,21 @@ PERMISOS = {
     "location": "android.permission.ACCESS_FINE_LOCATION",
     "notifications": "android.permission.POST_NOTIFICATIONS",
 }
-SECRETOS = [
-    (re.compile(r"(?i)\b((?:proxy-)?authorization|cookie|set-cookie)([\"']?\s*[:=]\s*)[^\r\n]+"), r"\1\2" + OCULTO),
-    (re.compile(r"(?i)\bbearer\s+[\w.~+/=-]{8,}"), "Bearer " + OCULTO),
-    (re.compile(r"(\w+://)[^\s/:@]+:[^\s/@]+@"), r"\1" + OCULTO + "@"),
-    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*"), OCULTO),
-    (re.compile(r"(?i)\b([\w.-]*(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key|session[_-]?id)"
-                r"[\w.-]*)([\"']?\s*[=:]\s*[\"']?)[^\s\"'&,;<>]{4,}"), r"\1\2" + OCULTO),
-]
+
+
+# Perfiles de uso, acumulativos. El primero no pide nada; subir es una sola aprobación del
+# usuario (la tool `profile`) y dura lo que el proceso, o sea la sesión.
+PERFILES = ("desarrollo", "navegador", "telefono")
+QUE_CUBRE = {
+    "desarrollo": "conexión, y páginas locales o de confianza en las pestañas que abre el MCP",
+    "navegador": "además cualquier sitio, las pestañas del usuario y los campos de contraseña",
+    "telefono": "además la pantalla nativa: capturas, árbol, toques, teclas, apps y logcat",
+}
+NIVEL_TOOL = dict.fromkeys(("screenshot", "ui_tree", "tap", "swipe", "type_text", "key", "open_app", "logcat",
+                            "grant", "shell"), 2)
+# Estas piden al usuario en cada llamada, con cualquier perfil y en cualquier modo de permisos.
+SIEMPRE_PREGUNTAN = ("profile", "grant", "shell", "reveal", "web_eval_external")
+HOSTS_LOCALES = ("localhost", "*.localhost", "*.local", "*.test", "*.lan", "*.internal", "*.home.arpa")
 
 
 class Falla(Exception):
@@ -83,12 +90,15 @@ class Cfg:
     wifi_timeout_ms = 1800000
     max_side = 1600
     browser = "com.android.chrome"
+    perfil_inicial = 0
+    hosts = ()
 
 
 CFG = Cfg()
 _HW = {}
 _MIAS = []  # pestañas abiertas por este proceso, la última al final
 _AVISOS = []  # notas que se anteponen al resultado de la tool en curso
+_PERFIL = [0]  # índice en PERFILES del perfil activo
 
 
 def configurar(argv=None):
@@ -104,6 +114,8 @@ def configurar(argv=None):
     p.add_argument("--wifi-screen-timeout-ms", type=int, default=Cfg.wifi_timeout_ms)
     p.add_argument("--max-image-side", type=int, default=Cfg.max_side)
     p.add_argument("--browser", default=Cfg.browser)
+    p.add_argument("--default-profile", choices=PERFILES, default=PERFILES[Cfg.perfil_inicial])
+    p.add_argument("--trusted-hosts", default="")
     a, _ = p.parse_known_args(argv)
     CFG.name, CFG.serial, CFG.prefer, CFG.allow_shell = a.name, a.serial, a.prefer, a.allow_shell
     CFG.adb = os.path.expanduser(a.adb_bin) if a.adb_bin else "adb"
@@ -113,12 +125,126 @@ def configurar(argv=None):
         CFG.state_dir = os.path.expanduser(a.state_dir)
     CFG.tcp_port, CFG.wifi_timeout_ms = a.tcp_port, a.wifi_screen_timeout_ms
     CFG.max_side, CFG.browser = a.max_image_side, a.browser
+    CFG.hosts = tuple(x.strip().lower() for x in a.trusted_hosts.split(",") if x.strip())
+    CFG.perfil_inicial = _PERFIL[0] = PERFILES.index(a.default_profile)
+
+
+def exigir(nivel, que):
+    if _PERFIL[0] < nivel:
+        pide, activo = PERFILES[nivel], PERFILES[_PERFIL[0]]
+        raise Falla(f"{que} pide el perfil «{pide}» y el activo es «{activo}». Llamá a `profile` con set=\"{pide}\" "
+                    "y el motivo: el usuario lo aprueba una vez y vale para el resto de la sesión.")
+
+
+def host_de_confianza(url):
+    """Local, de red privada o listado en trusted_hosts: lo que cubre el perfil «desarrollo»."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme in ("about", "data", "chrome-error"):
+        return True
+    if u.scheme not in ("http", "https"):
+        return False
+    h = (u.hostname or "").lower()
+    try:
+        ip = ipaddress.ip_address(h)
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return any(fnmatch.fnmatchcase(h, pat) for pat in HOSTS_LOCALES + CFG.hosts)
+
+
+def exigir_web(t, que):
+    """Una pestaña ajena o un sitio de afuera pueden tener la sesión del usuario abierta."""
+    if t["id"] not in _MIAS:
+        exigir(1, f"{que} una pestaña que no abrió este MCP")
+    if not host_de_confianza(t.get("url", "")):
+        host = urllib.parse.urlsplit(t.get("url", "")).hostname or t.get("url", "")[:40]
+        exigir(1, f"{que} un sitio que no es local ni de confianza ({host})")
+
+
+class Boveda:
+    """Lo que se tapó en esta sesión, para que `reveal` pueda devolverlo. Solo en memoria."""
+
+    def __init__(self, tope=400):
+        self.por_ref, self.por_valor, self.n, self.tope = {}, {}, 0, tope
+
+    def tapar(self, tipo, valor):
+        if valor.startswith("[oculto"):
+            return valor
+        tipo = re.sub(r"[^a-z0-9]+", "_", tipo.lower()).strip("_")[-24:] or "secreto"
+        ref = self.por_valor.get((tipo, valor))
+        if ref is None:
+            self.n += 1
+            ref = f"{tipo}#{self.n}"
+            self.por_ref[ref], self.por_valor[(tipo, valor)] = valor, ref
+            while len(self.por_ref) > self.tope:
+                viejo = next(iter(self.por_ref))
+                self.por_valor = {k: v for k, v in self.por_valor.items() if v != viejo}
+                del self.por_ref[viejo]
+        return f"[oculto:{ref}]"
+
+    def valor(self, ref):
+        m = re.search(r"[a-z0-9_]+#\d+", str(ref))
+        return self.por_ref.get(m.group(0)) if m else None
+
+
+BOVEDA = Boveda()
+_SEP = r"\\*[\"']?\s*[=:]\s*\\*[\"']?"
+# Un literal suelto no es una clave; «none-of-yours» sí puede serlo.
+_NO_LITERAL = r"(?!(?:true|false|null|none|undefined)(?![^\s\"'\\&,;<>)}\]]))"
+# (patrón, tipo). `pre` se conserva y `valor` se tapa; sin tipo, lo da el grupo `nombre`.
+SECRETOS = [
+    (re.compile(r"(?P<valor>-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))", re.S), "clave_privada"),
+    (re.compile(r"(?i)\b(?P<pre>(?P<nombre>(?:proxy-)?authorization|cookie|set-cookie)" + _SEP + r")(?P<valor>[^\r\n]+)"), None),
+    (re.compile(r"(?i)\b(?P<pre>bearer\s+)(?P<valor>[\w.~+/=-]{8,})"), "bearer"),
+    (re.compile(r"(?P<pre>\w+://)(?P<valor>[^\s/:@]+:[^\s/@]+)(?=@)"), "url_credenciales"),
+    (re.compile(r"(?P<valor>\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"), "jwt"),
+    (re.compile(r"(?P<valor>\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|sk-[A-Za-z0-9_-]{20,}|[sr]k_(?:live|test)_\w{16,}"
+                r"|xox[baprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|ya29\.[\w-]{20,}|AIza[\w-]{35}|a[ks]-[A-Za-z0-9]{20,}))"), "token"),
+    (re.compile(r"(?i)(?P<pre>[?&#](?P<nombre>code|state|access_token|id_token|refresh_token|client_secret|assertion|signature"
+                r"|sig|key|auth|session|sid|otp|token|password)=)(?P<valor>[^&#\s\"'<>]{4,})"), None),
+    (re.compile(r"(?i)\b(?P<pre>(?P<nombre>[\w.-]*(?:passw(?:or)?d|pwd|secret|token|credential|hmac|api[_-]?key|access[_-]?key"
+                r"|private[_-]?key|session[_-]?id)[\w.-]*)" + _SEP + r")" + _NO_LITERAL + r"(?P<valor>[^\s\"'\\&,;<>]{4,})"), None),
+    (re.compile(r"\b(?P<pre>(?P<nombre>[\w.-]*(?:[_.-]key|Key|KEY))" + _SEP + r")" + _NO_LITERAL
+                + r"(?P<valor>[^\s\"'\\&,;<>]{12,})"), None),
+    # Códigos de un solo uso: cortos y de solo dígitos, los delata la frase que los anuncia.
+    (re.compile(r"(?i)(?P<pre>\b(?:c[oó]digo de (?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n|autenticaci[oó]n)"
+                r"|verification code|security code|one[- ]time (?:code|password)|otp|passcode|pin)\b[^\n\d]{0,30}?)"
+                r"(?P<valor>\d{4,8})\b"), "codigo"),
+    # Sin nombre que lo delate: una tira larga con minúsculas, mayúsculas y dígitos mezclados.
+    (re.compile(r"(?<![A-Za-z0-9])(?P<valor>[A-Za-z0-9]{32,})(?![A-Za-z0-9])"), "token?"),
+]
 
 
 def tapar_secretos(texto):
-    for patron, reemplazo in SECRETOS:
-        texto = patron.sub(reemplazo, texto)
+    """Reemplaza lo que parece una credencial por [oculto:tipo#n]; `reveal` lo devuelve."""
+    def cambio(tipo):
+        def f(m):
+            valor, d = m.group("valor"), m.groupdict()
+            if tipo == "token?" and not all(sum(map(clase, valor)) >= 4 for clase in (str.islower, str.isupper, str.isdigit)):
+                return m.group(0)
+            return (d.get("pre") or "") + BOVEDA.tapar(tipo or d["nombre"], valor)
+        return f
+    for patron, tipo in SECRETOS:
+        texto = patron.sub(cambio(tipo), texto)
     return texto
+
+
+def revelar(ref, reason, to, carpeta):
+    """El valor de una referencia → (texto, crudo). Solo llega acá lo que el usuario aprobó."""
+    valor = BOVEDA.valor(ref)
+    if valor is None:
+        return f"no hay nada tapado como «{ref}» en esta sesión: la referencia sale del texto, [oculto:tipo#n].", None
+    if len(str(reason or "").strip()) < 8:
+        return "`reason` tiene que decirle al usuario para qué hace falta ver el valor.", None
+    nombre = re.search(r"[a-z0-9_]+#\d+", str(ref)).group(0)
+    if to == "chat":
+        return f"{nombre}: ", valor
+    os.makedirs(carpeta, mode=0o700, exist_ok=True)
+    # Con el pid: las referencias se numeran por proceso, y dos sesiones pisarían el mismo archivo.
+    ruta = os.path.join(carpeta, f"{nombre.replace('#', '-')}.{os.getpid()}")
+    with os.fdopen(os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(valor)
+    return (f"{nombre} ({len(valor)} caracteres) quedó en {ruta}, con permisos 0600. Usalo desde un script que lo lea del "
+            "archivo, sin imprimirlo, y borrá el archivo al terminar."), ""
 
 
 def recortar(texto, tope=MAX_TEXTO):
@@ -303,6 +429,9 @@ def guardia(serial, actuar=False):
                     "ni se toca. Salí con `key` home o pedile al usuario que la cierre.")
     if actuar and not p["despierto"]:
         raise Falla("la pantalla está apagada: llamá a `prepare`.")
+    if p["despierto"] and not p["paquete"] and not p["app"]:
+        # Sin saber qué hay adelante no se puede descartar una app bloqueada.
+        raise Falla("no pude saber qué app está adelante (¿una transición?): reintentá en un momento.")
     if actuar and p["bloqueado"]:
         raise Falla("el celular está bloqueado. El PIN o patrón lo pone el usuario, no el agente.")
     return p
@@ -464,6 +593,11 @@ def wifi_on(serial, address=None):
             destino = f"{ip}:{puerto}"
         try:
             conectar(destino)
+            otro = sh(destino, "getprop ro.serialno", ok=False)
+            if address and otro != h:
+                # ADB conecta con cualquier equipo de la red que confíe en esta PC: no se lo toma por el celular.
+                adb("disconnect", destino, ok=False)
+                raise Falla(f"{destino} es otro dispositivo, no {h}: lo desconecté.")
         except SinRuta as e:
             if not abierto:
                 raise
@@ -514,6 +648,9 @@ def wifi_off(serial):
 
 def poner_ajuste(serial, f, ns, clave, valor):
     actual = sh(serial, f"settings get {ns} {clave}", ok=False)
+    if not re.fullmatch(r"-?\d+|null", actual):
+        # Un error de adb anotado como valor previo es lo que `release` escribiría después.
+        raise Falla(f"no pude leer {clave} del celular ({actual[:80] or 'sin respuesta'}): reintentá.")
     f["previo"].setdefault(f"{ns}/{clave}", actual)
     if actual != valor:
         sh(serial, f"settings put {ns} {clave} {valor}")
@@ -773,8 +910,29 @@ class CDP:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_):
-        self.ws.cerrar()
+    def __exit__(self, tipo, *_):
+        try:
+            if tipo is None:
+                self.vigilar()  # la página pudo irse a otro sitio mientras se la leía: esa salida no se entrega
+        finally:
+            self.ws.cerrar()
+
+    def vigilar(self, tab=None, que=None):
+        """Autoriza contra el documento que está cargado, no contra la URL que anuncia la pestaña:
+        con una navegación pendiente, /json/list ya muestra la de destino y el JS corre en la anterior."""
+        if tab:
+            self.tab, self.que = tab, que
+        if _PERFIL[0] >= 1 or not getattr(self, "tab", None):
+            return
+        try:
+            real = self.evaluar("location.href", 5)
+        except Falla:
+            real = None
+        if not isinstance(real, str):
+            # Con una navegación en curso la página no contesta: no se sabe qué documento es, no se opera.
+            raise Falla("la pestaña no contesta, probablemente porque está navegando: no se puede saber en qué sitio "
+                        "está. Esperá a que cargue y reintentá, o abrí otra con `web_open`.")
+        exigir_web({"id": self.tab["id"], "url": real}, self.que)
 
     def call(self, metodo, params=None, timeout=15):
         self.n += 1
@@ -806,7 +964,11 @@ class CDP:
     def evaluar(self, expr, timeout=15):
         params = {"expression": expr, "returnByValue": True, "awaitPromise": True, "userGesture": True}
         r = self.call("Runtime.evaluate", params, timeout)
-        es_sintaxis = lambda x: ((x.get("exceptionDetails") or {}).get("exception") or {}).get("className") == "SyntaxError"
+        def es_sintaxis(x):
+            # Solo el error de compilación, que no trae pila: un SyntaxError lanzado al ejecutar
+            # (JSON.parse, r.json()) ya corrió, y repetir la expresión duplicaría sus efectos.
+            ex = (x.get("exceptionDetails") or {}).get("exception") or {}
+            return ex.get("className") == "SyntaxError" and "\n    at " not in (ex.get("description") or "")
         if es_sintaxis(r):
             # Respaldo para `await` suelto y para un `const` ya declarado por una llamada anterior:
             # replMode da lo primero y el bloque lo segundo. No es el modo normal porque replMode
@@ -902,10 +1064,14 @@ def elegir_tab(serial, tab=None, browser=None):
         raise Falla("el navegador no tiene pestañas abiertas. Usá `web_open`.")
     if tab:
         t = str(tab).lower()
+        if _PERFIL[0] < 1:
+            # El mismo error exista o no una del usuario: si no, sirve para adivinar sus títulos y direcciones.
+            tabs = [x for x in tabs if x["id"] in _MIAS]
         cand = [x for x in tabs if x["id"] == str(tab)] or \
                [x for x in tabs if t in x.get("url", "").lower() or t in x.get("title", "").lower()]
         if not cand:
-            raise Falla(f"ninguna pestaña coincide con «{tab}». Mirá `web_tabs`.")
+            raise Falla(f"ninguna pestaña {'abierta por este MCP ' if _PERFIL[0] < 1 else ''}coincide con «{tab}». Mirá "
+                        "`web_tabs`" + ("; las del usuario piden el perfil «navegador»." if _PERFIL[0] < 1 else "."))
         cand = [x for x in cand if x["id"] in _MIAS] or cand
         if len(cand) > 1:
             # Elegir la primera podría evaluar, navegar o cerrar una pestaña personal del usuario.
@@ -918,9 +1084,16 @@ def elegir_tab(serial, tab=None, browser=None):
     return puerto, next((x for x in tabs[:4] if visible(puerto, x)), tabs[0])
 
 
-def abrir_cdp(serial, tab=None, browser=None):
+def abrir_cdp(serial, tab=None, browser=None, que="operar"):
     puerto, t = elegir_tab(serial, tab, browser)
-    return CDP(url_ws(puerto, t)), t
+    exigir_web(t, que)
+    c = CDP(url_ws(puerto, t))
+    try:
+        c.vigilar(t, que)
+    except Falla:
+        c.ws.cerrar()
+        raise
+    return c, t
 
 
 def nueva_tab(serial, puerto, url):
@@ -990,6 +1163,7 @@ def t_status(device=None):
         "Reverses (celular→PC): " + (", ".join(f"{a}→{b}" for a, b in rv) or "ninguno"),
         "DevTools: " + (", ".join(sockets_devtools(serial)) or "ningún navegador abierto"),
         "Ajustes a restaurar con `release`: " + (", ".join(f"{k}={v}" for k, v in f.get("previo", {}).items()) or "ninguno"),
+        f"Perfil: {PERFILES[_PERFIL[0]]} ({QUE_CUBRE[PERFILES[_PERFIL[0]]]})",
     ])
 
 
@@ -1001,13 +1175,16 @@ def t_prepare(device=None, wifi=False, reverse=None, show_touches=None):
     adoptar(serial)
     st = estado()
     f = ficha(st, hw(serial))
-    cambios = [poner_ajuste(serial, f, "global", "stay_on_while_plugged_in", "7")]
-    if via(serial) == "wifi":
-        # Sin cable, stay_on no aplica: lo único que evita el apagado es el tiempo de espera.
-        cambios.append(poner_ajuste(serial, f, "system", "screen_off_timeout", str(CFG.wifi_timeout_ms)))
-    if show_touches is not None:
-        cambios.append(poner_ajuste(serial, f, "system", "show_touches", "1" if show_touches else "0"))
-    guardar(st)
+    cambios = []
+    try:
+        cambios.append(poner_ajuste(serial, f, "global", "stay_on_while_plugged_in", "7"))
+        if via(serial) == "wifi":
+            # Sin cable, stay_on no aplica: lo único que evita el apagado es el tiempo de espera.
+            cambios.append(poner_ajuste(serial, f, "system", "screen_off_timeout", str(CFG.wifi_timeout_ms)))
+        if show_touches is not None:
+            cambios.append(poner_ajuste(serial, f, "system", "show_touches", "1" if show_touches else "0"))
+    finally:
+        guardar(st)  # también si uno falla: el valor previo de los ya cambiados queda para `release`
     sh(serial, "input keyevent KEYCODE_WAKEUP", ok=False)
     if pantalla(serial)["bloqueado"]:
         sh(serial, "wm dismiss-keyguard", ok=False)
@@ -1019,6 +1196,30 @@ def t_prepare(device=None, wifi=False, reverse=None, show_touches=None):
     if reverse:
         notas += ["Reverses:"] + agregar_reverses(serial, reverse)
     return "\n".join(notas + ["", t_status(serial)])
+
+
+def t_profile(set, reason):
+    if set not in PERFILES:
+        raise Falla(f"perfil desconocido «{set}». Opciones: {', '.join(PERFILES)}.")
+    if len(str(reason).strip()) < 8:
+        raise Falla("`reason` tiene que decirle al usuario para qué hace falta el perfil.")
+    _PERFIL[0] = PERFILES.index(set)
+    lineas = [f"Perfil activo: {set}. Vale hasta que termine la sesión o se cambie."]
+    lineas += [f"  {'✔' if i <= _PERFIL[0] else '·'} {n}: {QUE_CUBRE[n]}" for i, n in enumerate(PERFILES)]
+    return "\n".join(lineas + ["`grant` y `shell` siguen pidiendo confirmación en cada llamada."])
+
+
+class Crudo(str):
+    """Texto que no pasa por el tapado: lo que `reveal` devuelve con to=chat."""
+
+
+def t_reveal(ref, reason, to="file"):
+    if to not in ("file", "chat"):
+        raise Falla("`to` es file (queda en un archivo 0600, para usarlo por script) o chat (se muestra acá).")
+    texto, valor = revelar(ref, reason, to, os.path.join(CFG.state_dir, "revelados"))
+    if valor is None:
+        raise Falla(texto)
+    return Crudo(texto + valor)
 
 
 def t_grant(permissions, device=None):
@@ -1120,9 +1321,24 @@ def t_release(device=None, usb=False):
 
 # ---------------------------------------------------------------- tools: pantalla
 
+def credencial_en_la_barra(serial, paquete):
+    """Una captura no se puede tapar: si la pestaña visible lleva una credencial en la URL, no se saca."""
+    try:
+        puerto, _ = puerto_devtools(serial)
+        if paquete != paquete_navegador(puerto):
+            return
+        tab = next((x for x in paginas(puerto)[:4] if visible(puerto, x)), None)
+    except Falla:
+        return
+    if tab and tapar_secretos(tab.get("url", "")) != tab.get("url", ""):
+        raise Falla("la pestaña que está a la vista lleva una credencial en la dirección y la captura la mostraría. "
+                    "`web_screenshot` trae solo la página; si el usuario pidió ese valor, `reveal`.")
+
+
 def t_screenshot(device=None, max_side=None, format="jpeg"):
     serial = elegir(device)
     p = guardia(serial)
+    credencial_en_la_barra(serial, p["paquete"])
     png = adb("exec-out", "screencap", "-p", serial=serial, binario=True, timeout=25)
     if png[:4] != b"\x89PNG":
         raise Falla("screencap no devolvió una imagen (¿pantalla apagada o ventana protegida?).")
@@ -1135,10 +1351,18 @@ def t_screenshot(device=None, max_side=None, format="jpeg"):
     return texto, datos, mime
 
 
+def tapar_ui(elementos):
+    """Se filtra y se busca sobre lo mismo que se muestra: con el texto crudo, `filter` o
+    `tap(text=…)` sirven para reconstruir letra por letra lo que salió tapado."""
+    for e in elementos:
+        e["texto"] = tapar_secretos(e["texto"])
+    return elementos
+
+
 def t_ui_tree(device=None, all=False, filter=None, limit=120):
     serial = elegir(device)
     p = guardia(serial)
-    elementos = leer_ui(volcar_ui(serial), todo=all)
+    elementos = tapar_ui(leer_ui(volcar_ui(serial), todo=all))
     if filter:
         q = filter.lower()
         elementos = [e for e in elementos if q in e["texto"].lower() or q in e["id"].lower()]
@@ -1154,7 +1378,7 @@ def t_tap(x=None, y=None, text=None, id=None, nth=None, long=False, device=None)
     serial = elegir(device)
     guardia(serial, actuar=True)
     if text is not None or id:
-        e = buscar_ui(leer_ui(volcar_ui(serial), todo=True), text, id, nth)
+        e = buscar_ui(tapar_ui(leer_ui(volcar_ui(serial), todo=True)), text, id, nth)
         x, y, donde = e["x"], e["y"], linea_ui(e)
     elif x is None or y is None:
         raise Falla("pasá `x` e `y`, o `text`/`id` de un elemento.")
@@ -1233,6 +1457,12 @@ def t_open_app(package, device=None):
     return f"Abierta {package}. Adelante: {pantalla(serial)['paquete']}."
 
 
+def pids_bloqueados(serial):
+    """Procesos de las apps bloqueadas que están corriendo: sus líneas no salen en logcat."""
+    out = sh(serial, "ps -A -o PID,NAME", ok=False)
+    return {p[0] for p in (x.split() for x in out.splitlines()) if len(p) == 2 and esta_bloqueado(p[1].split(":")[0])}
+
+
 def t_logcat(device=None, package=None, level="W", lines=200, grep=None):
     serial = elegir(device)
     nivel = str(level).upper()[:1]
@@ -1243,12 +1473,17 @@ def t_logcat(device=None, package=None, level="W", lines=200, grep=None):
     if package:
         if not re.fullmatch(r"[A-Za-z0-9_.:]+", package):
             raise Falla("`package` inválido.")
+        if esta_bloqueado(package.split(":")[0]):
+            raise Falla(f"{package} está en la lista de apps bloqueadas: su log tampoco se lee.")
         pid = sh(serial, f"pidof {package}", ok=False).split()
         if not pid:
             raise Falla(f"{package} no está corriendo.")
         args.append(f"--pid={pid[0]}")
     out = adb(*args, f"*:{nivel}", serial=serial, timeout=30, ok=False)
-    filas = [x for x in out.splitlines() if not grep or grep.lower() in x.lower()]
+    vedados = pids_bloqueados(serial)
+    filas = [tapar_secretos(x) for x in out.splitlines()
+             if not ((m := re.search(r"\(\s*(\d+)\)", x)) and m.group(1) in vedados)]
+    filas = [x for x in filas if not grep or grep.lower() in x.lower()]
     return "\n".join(filas[-400:]) or "(sin líneas con ese filtro)"
 
 
@@ -1265,8 +1500,10 @@ def t_shell(command, timeout=30, device=None):
 
 def t_web_close(tab, device=None, browser=None):
     puerto, t = elegir_tab(elegir(device), tab, browser)
-    http_devtools(puerto, f"/json/close/{t['id']}")
     propia = t["id"] in _MIAS
+    if not propia:
+        exigir(1, "cerrar una pestaña que no abrió este MCP")
+    http_devtools(puerto, f"/json/close/{t['id']}")
     if propia:
         _MIAS.remove(t["id"])
     return f"Cerrada{'' if propia else ' (era una pestaña del usuario)'}: {linea_tab(t)}"
@@ -1280,6 +1517,8 @@ def exigir_nombrada(t, tab, accion):
 
 
 def t_web_tabs(device=None, browser=None, all=False):
+    if all:
+        exigir(1, "listar las pestañas del usuario")
     serial = elegir(device)
     puerto, sock = puerto_devtools(serial, browser)
     tabs = paginas(puerto)
@@ -1292,7 +1531,7 @@ def t_web_tabs(device=None, browser=None, all=False):
     mostradas = [t for t in tabs if t["id"] in _MIAS]
     al_frente = next((t for t in tabs[:4] if visible(puerto, t)), None)
     lineas += [linea_tab(t) + " · abierta por este MCP" for t in mostradas]
-    if al_frente and al_frente["id"] not in _MIAS:
+    if al_frente and al_frente["id"] not in _MIAS and _PERFIL[0] >= 1:
         lineas.append(linea_tab(al_frente) + " · visible ahora")
         mostradas.append(al_frente)
     resto = len(tabs) - len(mostradas)
@@ -1305,6 +1544,9 @@ def normalizar_url(url):
     if not re.match(r"[A-Za-z][\w+.-]*://", url) and not url.startswith(("about:", "data:")):
         local = re.match(r"(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", url)
         url = ("http://" if local else "https://") + url
+    if "\\" in urllib.parse.urlsplit(url).netloc:
+        # Chrome lee «\» como «/» y Python no: http://afuera\@localhost pasaría por local.
+        raise Falla("el host de la URL no puede llevar barras invertidas.")
     if urllib.parse.urlsplit(url).scheme not in ("http", "https", "about", "data", "chrome"):
         raise Falla("solo se abren URLs http(s), about:, data: o chrome://.")
     return url
@@ -1330,6 +1572,8 @@ def tab_recien_abierta(puerto, url):
 def t_web_open(url, tab=None, device=None, browser=None, wait=True):
     serial = elegir(device)
     url = normalizar_url(url)
+    if not host_de_confianza(url):
+        exigir(1, f"abrir un sitio que no es local ni de confianza ({urllib.parse.urlsplit(url).hostname or url[:40]})")
     notas, propia = [], True
     u = urllib.parse.urlsplit(url)
     if u.hostname in ("localhost", "127.0.0.1") and u.port:
@@ -1351,6 +1595,8 @@ def t_web_open(url, tab=None, device=None, browser=None, wait=True):
         puerto, _ = puerto_devtools(serial, browser)
         if tab:
             _, t = elegir_tab(serial, tab, browser)
+            if t["id"] not in _MIAS:
+                exigir(1, "navegar una pestaña que no abrió este MCP")
             with CDP(url_ws(puerto, t)) as c:
                 c.call("Page.navigate", {"url": url})
         else:
@@ -1359,6 +1605,8 @@ def t_web_open(url, tab=None, device=None, browser=None, wait=True):
         paquete = paquete_navegador(puerto)
         if pantalla(serial)["paquete"] != paquete:
             sh(serial, f"monkey -p {shlex.quote(paquete)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", ok=False)
+    if not propia:
+        exigir_web(t, "abrí el navegador, pero no pude reconocer la pestaña nueva; leer")
     if not tab and propia and t["id"] not in _MIAS:
         _MIAS.append(t["id"])
     info = {}
@@ -1374,6 +1622,11 @@ def t_web_open(url, tab=None, device=None, browser=None, wait=True):
                 if info and info.get("ready") == "complete" and (url.startswith("about:") or info.get("url") != "about:blank"):
                     break
                 time.sleep(0.4)
+    final = info.get("url") or url
+    if not final.startswith("chrome-error:") and not host_de_confianza(final):
+        # Redirigió afuera: el título y la dirección ya son de un sitio donde puede estar la sesión del usuario.
+        exigir(1, f"la pestaña [{t['id']}] terminó en un sitio que no es local ni de confianza "
+                  f"({urllib.parse.urlsplit(final).hostname or final[:40]}); leerla")
     notas.append(f"Pestaña [{t['id']}] → {info.get('url', url)}")
     if info:
         notas.append(f"título: {info.get('title', '')!r} · readyState: {info.get('ready')} · HTTP {info.get('status', '?')}")
@@ -1382,11 +1635,55 @@ def t_web_open(url, tab=None, device=None, browser=None, wait=True):
     return "\n".join(notas)
 
 
-def t_web_eval(expression, tab=None, device=None, browser=None, timeout=15):
+JS_ALMACENADO = """(() => { const out = [], n = /token|secret|passw|auth|session|jwt|credential|key|sid|otp/i;
+for (const c of document.cookie.split(';')) { const v = c.slice(c.indexOf('=') + 1).trim(); if (v.length >= 6) out.push(v); }
+for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) { const k = s.key(i), v = s.getItem(k) || '';
+  if (n.test(k) && v.length >= 6 && v.length <= 4096) out.push(v); }
+return out; })()"""
+
+
+def tapar_almacenado(c, texto):
+    """Tapa los valores de las cookies y del almacenamiento con nombre de credencial, estén como
+    estén en el texto: un id de sesión en hexadecimal no tiene forma que lo delate."""
+    try:
+        valores = c.evaluar(JS_ALMACENADO, 5) or []
+    except Falla:
+        return texto
+    for v in sorted({x for x in valores if isinstance(x, str)}, key=len, reverse=True):
+        for forma in {v, json.dumps(v, ensure_ascii=False)[1:-1]}:
+            texto = texto.replace(forma, BOVEDA.tapar("almacenado", v))
+    return texto
+
+
+def evaluar_y_tapar(expression, tab, device, browser, timeout, afuera):
+    # JavaScript arbitrario lee lo que quiera de la página y lo devuelve con la forma que quiera: ningún
+    # patrón lo frena. Fuera de los sitios propios, donde hay sesiones del usuario, va la tool que pregunta.
     c, t = abrir_cdp(elegir(device), tab, browser)
+    aqui = lambda: host_de_confianza(str(c.evaluar("location.href", 5) or ""))
     with c:
+        if not afuera and not aqui():
+            raise Falla("`web_eval` corre solo en sitios locales o de confianza. En un sitio de afuera, JavaScript puede "
+                        "leer la sesión del usuario: usá `web_eval_external`, que le pregunta cada vez, o las tools `web_*`.")
         valor = c.evaluar(expression, max(1, min(int(timeout), 120)))
-    return f"[{t['id']}] " + (valor if isinstance(valor, str) else json.dumps(valor, ensure_ascii=False, indent=1))
+        texto = valor if isinstance(valor, str) else json.dumps(valor, ensure_ascii=False, indent=1)
+        if re.search(r"cookie", expression, re.I) and valor not in (None, "", [], {}):
+            # Una cookie de sesión no tiene forma de credencial: se tapa el resultado entero.
+            texto = BOVEDA.tapar("cookies", texto) + " — la expresión lee cookies; `reveal` si el usuario las pidió."
+        else:
+            texto = tapar_almacenado(c, texto)
+        if not afuera and not aqui():
+            raise Falla("la página se fue a un sitio de afuera durante la evaluación: el resultado no se entrega.")
+    return f"[{t['id']}] {texto}"
+
+
+def t_web_eval(expression, tab=None, device=None, browser=None, timeout=15):
+    return evaluar_y_tapar(expression, tab, device, browser, timeout, afuera=False)
+
+
+def t_web_eval_external(expression, reason, tab=None, device=None, browser=None, timeout=15):
+    if len(str(reason).strip()) < 8:
+        raise Falla("`reason` tiene que decirle al usuario qué lee o hace el JavaScript.")
+    return evaluar_y_tapar(expression, tab, device, browser, timeout, afuera=True)
 
 
 JS_BUSCAR = """(() => { const sel = %s, txt = %s; let e = null;
@@ -1399,8 +1696,15 @@ if (!e) return null;
 e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
 const r = e.getBoundingClientRect();
 if (%s) { e.focus(); if (%s) { if (e.select) e.select(); else document.execCommand('selectAll'); } }
-return {x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, tag: e.tagName.toLowerCase(),
-        text: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().slice(0, 80)}; })()"""
+const x = r.x + r.width / 2, y = r.y + r.height / 2, p = document.elementFromPoint(x, y);
+return {x, y, w: r.width, h: r.height, tag: e.tagName.toLowerCase(),
+        text: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().slice(0, 80),
+        enPunto: !!p && (p === e || e.contains(p) || p.contains(e)),
+        otro: p ? p.tagName.toLowerCase() + (p.id ? '#' + p.id : '') : 'nada: queda fuera de la vista'}; })()"""
+# El teclado del celular tapa media página: un toque ahí solo lo cierra y no llega al elemento.
+JS_TECLADO = "visualViewport.height < innerHeight - 80"
+JS_CERRAR_TECLADO = ("(() => { const a = document.activeElement; if (" + JS_TECLADO + " && a && a !== document.body) "
+                     "{ a.blur(); return true; } return false; })()")
 
 
 def buscar_web(c, selector, text, enfocar=False, limpiar=False):
@@ -1418,7 +1722,15 @@ def buscar_web(c, selector, text, enfocar=False, limpiar=False):
 def t_web_tap(selector=None, text=None, tab=None, device=None, browser=None):
     c, t = abrir_cdp(elegir(device), tab, browser)
     with c:
+        if c.evaluar(JS_CERRAR_TECLADO, 5):
+            for _ in range(10):
+                time.sleep(0.2)
+                if not c.evaluar(JS_TECLADO, 5):
+                    break
         e = buscar_web(c, selector, text)
+        if not e["enPunto"]:
+            raise Falla(f"<{e['tag']}> {e['text']!r} está, pero en su centro hay otra cosa ({e['otro']}): algo lo tapa "
+                        "(un aviso, un menú fijo, el teclado). No se tocó nada. Cerralo, o mirá con `web_screenshot`.")
         time.sleep(0.25)
         punto = [{"x": round(e["x"]), "y": round(e["y"])}]
         c.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": punto})
@@ -1438,6 +1750,8 @@ def t_web_type(text, selector=None, clear=False, enter=False, tab=None, device=N
         elif clear:
             c.evaluar("(() => { const e = document.activeElement; if (e && e.select) e.select(); "
                       "else document.execCommand('selectAll'); })()")
+        if c.evaluar("!!document.activeElement && document.activeElement.type === 'password'", 5):
+            exigir(1, "escribir en un campo de contraseña")
         c.call("Input.insertText", {"text": text})
         if enter:
             tecla = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
@@ -1591,10 +1905,15 @@ def t_web_fps(tab=None, seconds=5, scroll=True, device=None, browser=None):
     p = guardia(serial, actuar=bool(scroll))
     seg = max(1.0, min(float(seconds), 30.0))
     puerto, t = elegir_tab(serial, tab, browser)
+    exigir_web(t, "medir")
     if scroll and p["paquete"] != paquete_navegador(puerto):
         raise Falla(f"adelante está {p['paquete'] or 'otra app'}, no el navegador: los deslizamientos caerían "
                     "ahí. Traé la pestaña al frente con `web_open` y su `tab`.")
     with CDP(url_ws(puerto, t)) as c:
+        c.vigilar(t, "medir")
+        if scroll and c.evaluar("document.visibilityState", 5) != "visible":
+            raise Falla("esa pestaña no es la que está a la vista: los deslizamientos caerían en otra. "
+                        "Traela al frente con `web_open` y su `tab`.")
         c.evaluar(JS_FPS_INICIO, 5)
         inicio, gestos, baja = time.monotonic(), 0, True
         w, h = p["ancho"] or 720, p["alto"] or 1600
@@ -1644,6 +1963,17 @@ TOOLS = {
                     "reverse": PUERTOS,
                     "show_touches": S("boolean", "Mostrar un punto donde toca el agente."),
                     **DEVICE}, []),
+    "profile": (t_profile, "Cambia el perfil de uso; es la ÚNICA confirmación que ve el usuario, una vez por sesión. "
+                "desarrollo (inicial, sin preguntar): " + QUE_CUBRE["desarrollo"] + ". navegador: " + QUE_CUBRE["navegador"]
+                + ". telefono: " + QUE_CUBRE["telefono"] + ". Pedí el más bajo que alcance, apenas sepas que hace falta.", {
+                    "set": S("string", "Perfil a activar.", enum=list(PERFILES)),
+                    "reason": S("string", "Para qué, en una frase que el usuario lee al aprobar.")}, ["set", "reason"]),
+    "reveal": (t_reveal, "Devuelve el valor de algo que salió tapado como [oculto:tipo#n]. SOLO cuando el usuario pidió ese "
+               "valor: pregunta siempre, con cualquier perfil. to=file (default) lo deja en un archivo 0600 para usarlo por "
+               "script sin que aparezca en la conversación; to=chat lo muestra.", {
+                   "ref": S("string", "La referencia tal como salió, p. ej. code#2."),
+                   "reason": S("string", "Para qué, en una frase que el usuario lee al aprobar."),
+                   "to": S("string", "file (default) o chat.", enum=["file", "chat"])}, ["ref", "reason"]),
     "grant": (t_grant, "Da al navegador del celular permisos de Android (cámara, micrófono, ubicación, "
               "notificaciones) sin el diálogo del sistema. Solo si el usuario lo pidió; no se revocan solos.", {
                   "permissions": S("array", "Permisos a conceder.", items={"type": "string", "enum": list(PERMISOS)}),
@@ -1706,9 +2036,16 @@ TOOLS = {
                  "carga. Con http://localhost:PUERTO crea el reverse hacia la PC si falta.", {
                      "url": S("string", "URL http(s)."), "wait": S("boolean", "Esperar la carga (default true)."),
                      **TAB}, ["url"]),
-    "web_eval": (t_web_eval, "Evalúa JavaScript en la pestaña y devuelve el valor (espera promesas).", {
+    "web_eval": (t_web_eval, "Evalúa JavaScript en la pestaña y devuelve el valor (espera promesas). Solo en sitios "
+                 "locales o de confianza; en los demás va `web_eval_external`.", {
         "expression": S("string", "Expresión JS."), "timeout": S("integer", "Segundos (default 15)."), **TAB},
         ["expression"]),
+    "web_eval_external": (t_web_eval_external, "Lo mismo que `web_eval` en un sitio que no es local ni de confianza "
+                          "(pide el perfil navegador). Pregunta al usuario en cada llamada: ahí JavaScript puede leer "
+                          "su sesión. Preferí `web_tap`, `web_type`, `web_console` y `web_screenshot`.", {
+        "expression": S("string", "Expresión JS."),
+        "reason": S("string", "Qué lee o hace, en una frase que el usuario lee al aprobar."),
+        "timeout": S("integer", "Segundos (default 15)."), **TAB}, ["expression", "reason"]),
     "web_tap": (t_web_tap, "Toca un elemento de la página por selector CSS o por texto visible (evento táctil de "
                 "DevTools, sin adivinar coordenadas).", {
                     "selector": S("string", "Selector CSS."), "text": S("string", "Texto visible del control."),
@@ -1736,7 +2073,12 @@ INSTRUCCIONES = (
     "estado) y terminá con `release` (restaura los ajustes). Páginas web: `web_open` y las tools `web_*`, que "
     "hablan con el Chrome del celular por DevTools; para un dev server local, `reverse` o una URL "
     "http://localhost:PUERTO. Pantalla nativa: `ui_tree` antes que `screenshot`, y `tap` por texto antes que "
-    "por coordenadas (siempre px reales). El PIN lo pone el usuario. Las apps de claves están bloqueadas.")
+    "por coordenadas (siempre px reales). El PIN lo pone el usuario. Las apps de claves están bloqueadas. "
+    "PERFILES: se empieza en «desarrollo» (páginas locales o de confianza en pestañas propias), que no pregunta "
+    "nada. Otros sitios, pestañas del usuario y contraseñas piden «navegador»; la pantalla nativa, «telefono». "
+    "Cuando una tool lo pida, llamá a `profile` UNA vez con el perfil más bajo que alcance: el usuario lo aprueba "
+    "ahí y no se le vuelve a preguntar. CREDENCIALES: lo que parece una salen como [oculto:tipo#n]. No intentes verlas "
+    "por otro camino; `reveal` las devuelve, solo si el usuario pidió ese valor, y pregunta siempre.")
 
 _CANDADO = threading.Lock()
 
@@ -1768,11 +2110,14 @@ def ejecutar(nombre, argumentos):
     faltan = [k for k in obligatorios if k not in args]
     if faltan:
         raise Falla(f"{nombre} necesita: {', '.join(faltan)}.")
+    exigir(NIVEL_TOOL.get(nombre, 0), f"`{nombre}`")
     with _CANDADO, candado_de_archivo():
         _AVISOS.clear()
         r = TOOLS[nombre][0](**args)
         avisos = list(dict.fromkeys(_AVISOS))
     texto, datos, mime = r if isinstance(r, tuple) else (r, None, None)
+    if isinstance(texto, Crudo):
+        return texto, datos, mime
     texto = "\n".join(avisos + [texto])
     return recortar(tapar_secretos(texto)), datos, mime
 
@@ -1788,7 +2133,10 @@ def main(argv=None):
 
     @app.list_tools()
     async def _listar():
-        return [types.Tool(name=n, description=d, inputSchema={"type": "object", "properties": props, "required": req})
+        # Marcadas así, Claude Code pide al usuario en cada llamada, en cualquier modo de permisos.
+        pregunta = {"_meta": {"anthropic/requiresUserInteraction": True}}
+        return [types.Tool(name=n, description=d, inputSchema={"type": "object", "properties": props, "required": req},
+                           **(pregunta if n in SIEMPRE_PREGUNTAN else {}))
                 for n, (_, d, props, req) in TOOLS.items()]
 
     @app.call_tool()

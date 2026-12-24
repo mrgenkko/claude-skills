@@ -1,7 +1,7 @@
 # MCP computer-use-android — el celular real por ADB
 
 Servidor propio: `~/.claude/mcp-servers/computer-use-android/server.py` (fuente en
-`servers/computer-use-android/`). Versión **0.1.0**. Envuelve `adb` con stdlib y `mcp`; `Pillow`, si
+`servers/computer-use-android/`). Versión **0.1.1**. Envuelve `adb` con stdlib y `mcp`; `Pillow`, si
 está, achica las capturas. Reglas de uso: skill `/computer-use-android`.
 
 Reemplaza el ritual manual de cada sesión (`adb devices`, `adb tcpip`, `adb connect`,
@@ -38,44 +38,102 @@ teléfono personal entero. En Codex no se registra, porque los permisos de abajo
 | `tcp_port` | `5555` | Puerto de ADB por Wi-Fi |
 | `wifi_screen_timeout_ms` | `1800000` | Tiempo de espera de pantalla mientras se trabaja sin cable |
 | `max_image_side` | `1600` | Lado mayor de las capturas; por encima se achican |
+| `default_profile` | `"desarrollo"` | Perfil con el que arranca cada sesión: `desarrollo`, `navegador` o `telefono` |
+| `trusted_hosts` | `[]` | Sitios que cuentan como de desarrollo, con comodines (`*.midominio.com`) |
 
 ## Tools
 
 | Grupo | Tools |
 |---|---|
-| Conexión | `devices`, `status`, `prepare`, `wifi`, `reverse`, `release`, `grant` |
+| Conexión | `devices`, `status`, `prepare`, `wifi`, `reverse`, `release`, `profile`, `grant` |
 | Pantalla | `screenshot`, `ui_tree`, `tap`, `swipe`, `type_text`, `key`, `open_app` |
 | Web (DevTools) | `web_tabs`, `web_open`, `web_close`, `web_eval`, `web_tap`, `web_type`, `web_console`, `web_screenshot`, `web_perf`, `web_fps` |
 | Diagnóstico | `logcat`, `shell` (gate `allow_shell`) |
+| Credenciales | `reveal`, `web_eval_external` (preguntan siempre) |
+
+## Perfiles de uso
+
+El server decide qué se puede hacer según el perfil activo, así que Claude Code no tiene que
+preguntar en cada paso. Son acumulativos:
+
+| Perfil | Cómo se obtiene | Qué cubre |
+|---|---|---|
+| `desarrollo` | es el inicial, no pregunta | Conexión (`prepare`, `wifi`, `reverse`, `release`) y todas las `web_*` sobre las pestañas que abre el MCP, en sitios locales o de confianza: `localhost`, IPs de red privada, `*.local`, `*.test` y los de `trusted_hosts` |
+| `navegador` | una aprobación por sesión | Además cualquier sitio, las pestañas que ya tenía abiertas el usuario y escribir en campos de contraseña |
+| `telefono` | una aprobación por sesión | Además la pantalla nativa: `screenshot`, `ui_tree`, `tap`, `swipe`, `type_text`, `key`, `open_app`, `logcat` |
+
+Cuando una tool pide más de lo que cubre el perfil activo, falla diciendo cuál hace falta. El agente
+llama entonces a `profile` con ese perfil y el motivo, y **ese es el único aviso que ve el usuario**:
+lo aprueba una vez y vale hasta que la sesión termina (el perfil vive en el proceso del MCP; `release`
+no lo baja). `status` muestra el perfil activo.
+
+El corte entre `desarrollo` y `navegador` es por dónde pueden estar las sesiones del usuario: una
+página propia en `localhost` no tiene nada suyo, y el Chrome del celular en un sitio de afuera sí
+(correo, banco, redes). Los dominios propios se suman en `trusted_hosts`. El corte mira dónde termina
+la página, no solo la URL pedida: si `web_open` de un sitio local redirige afuera, falla pidiendo
+`navegador` en vez de devolver el título.
+
+`profile`, `reveal`, `web_eval_external`, `grant` y `shell` van marcadas en el server
+(`anthropic/requiresUserInteraction`): Claude Code pide confirmación en cada llamada a esas cinco, en cualquier modo de permisos y aunque haya una
+regla `allow`. `grant` y `shell` piden además el perfil `telefono`.
+
+Con un celular solo de pruebas, `default_profile: "telefono"` en `mcps.json` y no se pregunta nunca.
+
+## Credenciales: tapadas, y a pedido
+
+Todo texto que sale del server pasa por un tapado: lo que parece una credencial se reemplaza por
+`[oculto:tipo#n]`. Reconoce cabeceras `Authorization` y `Cookie`, `Bearer`, URLs con usuario y clave,
+JWT, parámetros de OAuth en una URL (`code`, `state`, `access_token`…), pares `clave=valor` cuyo nombre
+las delata (`password`, `secret`, `token`, `api_key`, `*_KEY`…), prefijos conocidos (`ghp_`, `sk-`,
+`sk_live_`, `AKIA`, `ya29.`…), bloques de clave privada y tiras largas que mezclan minúsculas,
+mayúsculas y dígitos. No toca ids de pestañas, hashes, rutas ni literales como `false`.
+
+El valor queda en memoria del proceso, y **solo vuelve con `reveal`**, que pregunta al usuario en cada
+llamada, con cualquier perfil:
+
+- `to: "file"` (por defecto) lo escribe en ``~/.local/state/computer-use-android/revelados/`` con permisos 0600 y devuelve la ruta. El
+  valor no aparece en la conversación: se usa desde un script que lo lee del archivo.
+- `to: "chat"` lo muestra. Solo si el usuario pidió verlo.
+
+Dos casos que no dependen de la forma del texto: `web_eval` con una expresión que lee `cookie` tapa el
+resultado entero, y `screenshot` se niega si la pestaña que está a la vista lleva una credencial en la
+dirección, porque una captura no se puede tapar (`web_screenshot` trae solo la página).
+
+**JavaScript arbitrario es el caso que ningún patrón frena**: lee lo que quiera de la página y lo
+devuelve con la forma que quiera (al revés, con espacios). Por eso `web_eval` corre solo en sitios
+locales o de confianza, y además tapa los valores de las cookies y del almacenamiento cuyo nombre
+delata una credencial, aparezcan como aparezcan. En un sitio de afuera, donde hay sesiones del
+usuario, va `web_eval_external`, que pregunta en cada llamada. Las tools estructuradas (`web_tap`,
+`web_type`, `web_console`, `web_screenshot`) no tienen ese problema.
+
+El control de «sitio de confianza» se hace contra el documento que está cargado (`location.href`
+dentro de la misma sesión de DevTools), antes de operar y otra vez antes de entregar la salida. La URL
+que anuncia la pestaña no sirve: con una navegación pendiente ya muestra la de destino mientras el
+JavaScript corre en la página anterior.
+
+Lo que el tapado no alcanza, y por eso queda en las reglas de la skill: una credencial sin forma
+reconocible (un código suelto sin la frase que lo anuncia, una clave en hexadecimal sin nombre),
+cualquier cosa dentro de una imagen, y una transformación hecha a propósito dentro de un sitio de
+confianza. Dos cosas más quedan fuera del MCP: el puerto de DevTools que abre `adb forward` en
+`127.0.0.1` no pide autenticación, así que otra herramienta de la PC puede listar las pestañas; y una
+página `data:` propia puede navegar a ciegas hacia afuera, aunque no leer el destino.
 
 ## Permisos en Claude Code
 
-El registro no los escribe: van a mano en `.claude/settings.local.json` de cada proyecto. Propuesta:
-conexión y lectura sin preguntar, todo lo que actúa sobre el teléfono con confirmación.
+Con los perfiles alcanza un comodín. Van a mano en `.claude/settings.local.json` de cada proyecto:
 
 ```json
 {"permissions": {
-  "allow": ["mcp__computer-use-android__devices", "mcp__computer-use-android__status",
-            "mcp__computer-use-android__prepare", "mcp__computer-use-android__release",
-            "mcp__computer-use-android__wifi", "mcp__computer-use-android__reverse",
-            "mcp__computer-use-android__ui_tree", "mcp__computer-use-android__web_tabs",
-            "mcp__computer-use-android__web_console", "mcp__computer-use-android__web_perf",
-            "mcp__computer-use-android__web_screenshot", "mcp__computer-use-android__logcat"],
-  "ask": ["mcp__computer-use-android__screenshot", "mcp__computer-use-android__tap",
-          "mcp__computer-use-android__swipe", "mcp__computer-use-android__type_text",
-          "mcp__computer-use-android__key", "mcp__computer-use-android__open_app",
-          "mcp__computer-use-android__web_open", "mcp__computer-use-android__web_eval",
-          "mcp__computer-use-android__web_tap", "mcp__computer-use-android__web_type",
-          "mcp__computer-use-android__web_fps", "mcp__computer-use-android__web_close",
-          "mcp__computer-use-android__grant", "mcp__computer-use-android__shell"]
+  "allow": ["mcp__computer-use-android__*"],
+  "ask": ["mcp__computer-use-android__profile", "mcp__computer-use-android__reveal",
+          "mcp__computer-use-android__web_eval_external", "mcp__computer-use-android__grant",
+          "mcp__computer-use-android__shell"]
 }}
 ```
 
-Las de `allow` no pueden dañar nada por diseño: `prepare` y `wifi` solo tocan ajustes que `release`
-devuelve, `web_tabs` solo lista, y `web_console` y `web_perf` recargan sin `tab` explícito únicamente
-las pestañas que abrió el MCP. Dar permisos a Chrome (`grant`) y cerrar pestañas (`web_close`) son
-tools aparte justamente para que queden en `ask`. Con un celular solo de pruebas, las demás `web_*`
-pueden pasar a `allow`.
+Las reglas `ask` ganan sobre `allow` y se muestran también en modo auto. Repiten lo que el server ya
+marca, por si el cliente no honra la marca. Sin el `allow`, cada tool pregunta según el modo de la
+sesión, que es lo que los perfiles vienen a evitar.
 
 ## Qué cambia en el celular, y cómo vuelve
 
@@ -152,6 +210,9 @@ mano con `adb pair ip:puerto` en una terminal. Después, `wifi` con `address: "i
   rellenaría la clave en la página.
 - **Tras reabrir Chrome, DevTools solo lista las pestañas ya cargadas.** Las restauradas aparecen
   cuando el usuario las toca; no contestan a nada mientras tanto.
+- **`/json/list` anuncia la URL visible, no la del documento.** Durante una navegación pendiente
+  (`Page.navigate` a un host que no contesta) muestra la de destino, y `Runtime.evaluate` sigue
+  corriendo en la página anterior. Autorizar con esa URL dejaba leer cualquier sitio con sesión.
 - **`replMode` de DevTools no espera las promesas.** Admite `await` suelto, pero una expresión que
   devuelve una promesa (`fetch(…).then(…)`, una función `async`) sale como `{}`. `web_eval` evalúa
   normal y solo ante un `SyntaxError` reintenta en `replMode` y dentro de un bloque, que además

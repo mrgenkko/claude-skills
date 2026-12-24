@@ -183,6 +183,9 @@ class TestFormaDeLasEntradas(unittest.TestCase):
         self.assertEqual(entrada(hide_typed_text=False, persist_portal_grants=True)["args"],
                          [filtro, "--show-typed-text", "--persist-portal-grants"])
         self.assertEqual(entrada(enable_shell=True, enable_repl=True), entrada())
+        self.assertEqual(entrada(auto_apps=["pixelorama", "blender"], blocked_apps="*mibanco*", default_profile="escritorio")["args"],
+                         [filtro, "--auto-apps=pixelorama,blender", "--blocked-apps=*mibanco*", "--default-profile=escritorio"])
+        self.assertEqual(entrada(auto_apps=[], blocked_apps=[], default_profile=""), entrada())
 
     def test_computer_use_android_gates_y_opciones(self):
         def args(**campos):
@@ -194,6 +197,14 @@ class TestFormaDeLasEntradas(unittest.TestCase):
             args(serial="R9", prefer="wifi", allow_shell=True, blocked_packages=["com.banco.*", "com.otro"])[2:],
             ["--serial=R9", "--prefer=wifi", "--blocked-packages=com.banco.*,com.otro", "--allow-shell"])
         self.assertEqual(args(blocked_packages="com.banco.*")[2:], ["--blocked-packages=com.banco.*"])
+
+    def test_computer_use_android_perfiles(self):
+        def args(**campos):
+            return mod.build_mcp_servers([{"name": "celu", "type": "computer-use-android", **campos}])["celu"]["args"][2:]
+        self.assertEqual(args(default_profile="navegador", trusted_hosts=["*.lait.com.co", "mi.app"]),
+                         ["--default-profile=navegador", "--trusted-hosts=*.lait.com.co,mi.app"])
+        self.assertEqual(args(trusted_hosts="mi.app"), ["--trusted-hosts=mi.app"], "un string suelto no se une letra por letra")
+        self.assertEqual(args(default_profile="", trusted_hosts=[]), [])
 
     def test_tipo_desconocido_se_ignora(self):
         servers = mod.build_mcp_servers([{"name": "x", "type": "inexistente"}])
